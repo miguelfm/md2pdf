@@ -10,7 +10,10 @@ local BODY_MBOX_LEN = 20
 -- outros puntos de corte ca o guión baixo e as parénteses, como
 -- `session_get_cookie_params()` ou `$_SERVER['REQUEST_METHOD']`: é unha soa
 -- palabra para quen le, cabe na liña, e partila no guión baixo ou despois da
--- paréntese dificulta recoñecela. O código máis longo pode partirse aí.
+-- paréntese dificulta recoñecela. O código máis longo pode partirse aí. O
+-- acceso a un membro tampouco é un punto de corte: `::`, `->`, `?->` e o punto
+-- despois dun identificador, como en `Product::fromArray($row)`,
+-- `$monitor->withdraw(2)` ou `System.out.println(codes)`.
 local BODY_TOKEN_LEN = 40
 local BREAK_CLASS = "[,%s/%.:=%?%-_%(;]"
 -- Táboas que caben sen partir liñas: se o ancho natural de todas as columnas
@@ -685,8 +688,10 @@ local function table_code(el)
     .. table.concat(escaped, "\\discretionary{}{}{}") .. "}")
 end
 local function is_body_token(text)
-  return (utf8.len(text) or #text) <= BODY_TOKEN_LEN
-    and not text:match("[%s/\\%.:=%?%-,;]")
+  if (utf8.len(text) or #text) > BODY_TOKEN_LEN then return false end
+  local rest = text:gsub("%?%->", ""):gsub("%->", ""):gsub("::", "")
+  rest = rest:gsub("([%w_%)%]])%.", "%1")
+  return not rest:match("[%s/\\%.:=%?%-,;]")
 end
 -- Unha palabra de código longa que xa non cabe ao final da liña pasa enteira
 -- á seguinte, e pode deixar un oco maior ca o que admite o aliñamento á

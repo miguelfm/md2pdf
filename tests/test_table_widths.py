@@ -183,7 +183,11 @@ body-font: serif
         for code, tex in (
                 ('session_get_cookie_params()', r'session\_get\_cookie\_params()'),
                 ("$_SERVER['REQUEST_METHOD']", r"\$\_SERVER['REQUEST\_METHOD']"),
-                ('session_regenerate_id(true)', r'session\_regenerate\_id(true)')):
+                ('session_regenerate_id(true)', r'session\_regenerate\_id(true)'),
+                ('Product::fromArray($row)', r'Product::fromArray(\$row)'),
+                ('$monitor->withdraw(2)', r'\$monitor->withdraw(2)'),
+                ('$order?->customer->name', r'\$order?->customer->name'),
+                ('System.out.println(codes)', r'System.out.println(codes)')):
             with self.subTest(code=code):
                 latex = self.render_latex(f'Texto `{code}` longo.\n')
                 self.assertIn(r'\mbox{\texttt{' + tex + '}}', latex)
@@ -200,6 +204,18 @@ body-font: serif
         latex = self.render_latex(
             'Texto `a_very_long_identifier_with_more_than_forty_chars` longo.\n')
         self.assertIn(r'\_\discretionary{}{}{}', latex)
+
+    def test_body_operators_keep_break_points(self):
+        # Fóra do acceso a membros, o guión, o igual e os dous puntos seguen
+        # sendo puntos de corte, tamén en código sen espazos.
+        for code, start, cut in (
+                ('$subtotalPrice-$discountAmount', r'\$subtotal', r'Price-'),
+                ('$monthlyTotal=$monthlyPrice*12', r'\$monthly', r'Total='),
+                ('loans.txt:12:prestamos_activos', 'loans', 'txt:')):
+            with self.subTest(code=code):
+                latex = self.render_latex(f'Texto `{code}` longo.\n')
+                self.assertNotIn(r'\mbox{\texttt{' + start, latex)
+                self.assertIn(cut + r'\discretionary{}{}{}', latex)
 
     def test_long_body_path_keeps_break_points(self):
         latex = self.render_latex('Texto `/var/lib/php/sessions/sess_abc` longo.\n')
