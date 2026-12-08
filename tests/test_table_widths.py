@@ -232,6 +232,15 @@ body-font: serif
         self.assertIn(r'\relax\texttt{if \hskip0pt plus 8em\penalty0', latex)
 
 
+    def test_body_code_breaks_before_operators(self):
+        latex = self.render_latex('Texto `$i < strlen($text) - 1` longo.\n')
+        self.assertIn('-~1', latex)
+        self.assertIn(r'strlen(\$text) \hskip0pt plus 8em', latex)
+
+    def test_body_ellipsis_is_part_of_the_word(self):
+        latex = self.render_latex('Nun grupo, con `checked(in_array(...))`.\n')
+        self.assertIn(r'\mbox{\texttt{checked(in\_array(...))}}', latex)
+
     def test_body_code_keeps_short_arguments_with_call(self):
         latex = self.render_latex(
             'Texto `evt -> calcButtonActionPerformed(evt)` longo.\n')

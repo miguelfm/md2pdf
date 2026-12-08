@@ -703,18 +703,30 @@ local function code_to_latex(el, mbox)
   -- `char letter = id.charAt(8);` non deixa `id.` ao final da liña.
   local members = text:match("%s") ~= nil
   local esc = add_op_breaks(escape(text), members)
+  -- Os puntos suspensivos, `in_array(...)`, non se parten nunca.
+  esc = esc:gsub("%.%.%.", "\5")
   if members then
     esc = esc:gsub("::", "\2"):gsub("%->", "\3")
       :gsub("([%w%)%]])%.", "%1\4")
+    -- Os espazos do monoespazado non estiran: o corte neles e diante do
+    -- código leva o mesmo estiramento ca o dunha palabra protexida. Despois
+    -- dun operador non se corta: `strlen($text) - 1` pártese antes do guión
+    -- e non deixa `1)` só na liña seguinte.
+    esc = esc:gsub("(.?) ", function(prev)
+      if prev:match("[%-+*/%%<>=!&|?:%.>]") then return prev .. "\7" end
+      return prev .. "\6"
+    end)
   end
   esc = add_path_breaks(esc)
   if members then
+    -- Un corte xusto diante dun espazo sobra, e diante dun espazo sen corte
+    -- desfaría a regra. O espazo vai antes do corte, porque \relax comería
+    -- o que o seguise.
+    esc = esc:gsub("\\discretionary{}{}{}([\6\7])", "%1")
     esc = esc:gsub("\2", "::"):gsub("\3", "->"):gsub("\4", ".")
-    -- Os espazos do monoespazado non estiran: o corte neles e diante do
-    -- código leva o mesmo estiramento ca o dunha palabra protexida.
-    -- O espazo vai diante: \relax comería o que o seguise.
-    esc = esc:gsub(" ", " " .. TOKEN_BREAK .. "{}")
+      :gsub("\6", " " .. TOKEN_BREAK .. "{}"):gsub("\7", "~")
   end
+  esc = esc:gsub("\5", "...")
   local brk = (members and not is_glued(el)) and TOKEN_BREAK or ""
   return pandoc.RawInline("latex", "\\leavevmode\\strut" .. brk .. "\\texttt{" .. esc .. "}")
 end
@@ -729,6 +741,7 @@ end
 local function is_body_token(text)
   if (utf8.len(text) or #text) > BODY_TOKEN_LEN then return false end
   local rest = text:gsub("%?%->", ""):gsub("%->", ""):gsub("::", "")
+    :gsub("%.%.%.", "")
   rest = rest:gsub("([%w_%)%]])%.", "%1")
   return not rest:match("[%s/\\%.:=%?%-,;]")
 end
