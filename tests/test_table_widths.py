@@ -205,6 +205,54 @@ body-font: serif
             'Texto `a_very_long_identifier_with_more_than_forty_chars` longo.\n')
         self.assertIn(r'\_\discretionary{}{}{}', latex)
 
+    def test_body_code_after_opener_has_no_break_before(self):
+        # Pegado a unha paréntese ou a unhas comiñas, o código non leva
+        # punto de corte diante: a liña non pode rematar no signo.
+        for md, tex in (('(`this::lendButtonActionPerformed`)',
+                         r'(\leavevmode\strut\mbox{\texttt{this::'),
+                        ('(`count`)', r'(\leavevmode\strut\mbox{\texttt{count}}'),
+                        ('«`Product::fromArray($row)`»',
+                         r'«\leavevmode\strut\mbox{\texttt{Product::')):
+            with self.subTest(md=md):
+                latex = self.render_latex(f'Texto {md} longo.\n')
+                self.assertIn(tex, latex)
+        latex = self.render_latex('Texto con `count` e `this::lendButtonActionPerformed`.\n')
+        self.assertIn(r'\allowbreak\mbox{\texttt{count}}', latex)
+        self.assertIn(r'\penalty0', latex)
+
+    def test_body_code_after_lone_opener_breaks_before_it(self):
+        latex = self.render_latex('Texto con (`cursor.next().isReturned()`).\n')
+        flat = ' '.join(latex.split())
+        self.assertIn(r'con \hskip0pt plus 8em\penalty0\hskip0pt plus -8em\relax'
+                      r'(\leavevmode\strut\mbox{\texttt{cursor.next()', flat)
+
+    def test_body_code_with_spaces_breaks_with_stretch(self):
+        latex = self.render_latex(
+            'Na condición: `if (cursor.next().isReturned())`.\n')
+        self.assertIn(r'\relax\texttt{if \hskip0pt plus 8em\penalty0', latex)
+
+
+    def test_body_code_keeps_short_arguments_with_call(self):
+        latex = self.render_latex(
+            'Texto `evt -> calcButtonActionPerformed(evt)` longo.\n')
+        self.assertIn(r'calcButtonActionPerformed(evt)', latex)
+        latex = self.render_latex(
+            'Texto `Collections.unmodifiableList(originalItemsCollection)` longo.\n')
+        self.assertIn(r'unmodifiableList(\allowbreak{}original', latex)
+
+    def test_body_code_with_spaces_keeps_member_access(self):
+        latex = self.render_latex('Texto `char letter = id.charAt(8);` longo.\n')
+        self.assertIn('id.charAt(8)', latex)
+        latex = self.render_latex(
+            'Texto `new StringBuilder(code).insert(3, \'-\').toString()` longo.\n')
+        self.assertIn(").toString()", latex)
+        latex = self.render_latex('Texto `int digit = digitValue(id.charAt(i));` longo.\n')
+        self.assertIn('digitValue(id.charAt(i));', latex)
+        # Sen espazos e longo, o punto segue sendo un punto de corte.
+        latex = self.render_latex(
+            'Texto `java.util.concurrent.ConcurrentHashMap.newKeySet()` longo.\n')
+        self.assertIn(r'concurrent.\discretionary{}{}{}', latex)
+
     def test_body_operators_keep_break_points(self):
         # Fóra do acceso a membros, o guión, o igual e os dous puntos seguen
         # sendo puntos de corte, tamén en código sen espazos.
@@ -290,6 +338,23 @@ class TableWidthPdfTests(unittest.TestCase):
                     column = max(i for i, start in enumerate(starts) if x >= start - 1)
                     right = starts[column + 1] if column < 5 else 533
                     self.assertLessEqual(float(word.get('xMax')), right - 1)
+
+    def test_body_code_keeps_its_spaces(self):
+        # O corte con estiramento dos espazos do código non os elimina.
+        with tempfile.TemporaryDirectory() as tmp:
+            src, pdf = Path(tmp) / 'espazos.md', Path(tmp) / 'espazos.pdf'
+            src.write_text('Na condición: `if (cursor.next().isReturned())` e '
+                           '`int digit = digitValue(id.charAt(i));`.\n',
+                           encoding='utf-8')
+            run = subprocess.run([sys.executable, '-m', 'md2pdf', '--no-toc',
+                                  '-o', str(pdf), str(src)],
+                                 cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            text = subprocess.run(['pdftotext', str(pdf), '-'],
+                                  capture_output=True, text=True, check=True).stdout
+            text = ' '.join(text.split())
+            self.assertIn('if (cursor.next().isReturned())', text)
+            self.assertIn('int digit = digitValue(id.charAt(i));', text)
 
     def test_example_table_has_no_hyphenated_words(self):
         with tempfile.TemporaryDirectory() as tmp:

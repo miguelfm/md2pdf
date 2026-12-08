@@ -655,10 +655,20 @@ local ESCAPES = {
 local function escape(s)
   return (s:gsub("[\\{}$&#_%%~^]", ESCAPES))
 end
-local function add_op_breaks(s)
+-- Despois dunha paréntese só se corta no código sen espazos, e se os
+-- argumentos ata a de peche son longos: `calcButtonActionPerformed(evt)` non
+-- deixa `evt)` só na liña seguinte, e `int digit = digitValue(id.charAt(i));`
+-- pártese nos espazos.
+local SHORT_ARGS_LEN = 8
+local function add_op_breaks(s, spaced)
   s = s:gsub("(%\\&%\\&)", "%1\\allowbreak{}")
   s = s:gsub("(%|%|)",     "%1\\allowbreak{}")
-  s = s:gsub("(%()",       "%1\\allowbreak{}")
+  local src = s
+  s = s:gsub("()%(", function(pos)
+    local close = src:find(")", pos + 1, true)
+    if spaced or (close and close - pos - 1 <= SHORT_ARGS_LEN) then return "(" end
+    return "(\\allowbreak{}"
+  end)
   s = s:gsub("(%;)",       "%1\\allowbreak{}")
   s = s:gsub("(,)",        "%1\\allowbreak{}")
   return s
@@ -670,14 +680,43 @@ local function add_path_breaks(s)
   s = s:gsub("\1", "://\\discretionary{}{}{}")
   return s
 end
+-- Unha palabra de código longa que xa non cabe ao final da liña pasa enteira
+-- á seguinte, e pode deixar un oco maior ca o que admite o aliñamento á
+-- esquerda (\RaggedRightRightskip); sen máis, TeX preferiría desbordar a
+-- marxe. Diante dela vai un punto de corte co seu propio estiramento, que só
+-- conta se se corta alí: se non, as dúas glues anúlanse.
+local TOKEN_BREAK = "\\hskip0pt plus 8em\\penalty0\\hskip0pt plus -8em\\relax"
+-- O código pegado a un signo de apertura, como en «(`this::save`)», non
+-- leva punto de corte diante: a liña non pode rematar na paréntese.
+local GLUED_ATTR = "md2pdf-glued"
+local function is_glued(el)
+  return el.attributes and el.attributes[GLUED_ATTR] == "1"
+end
 local function code_to_latex(el, mbox)
   local text = el.text
   if mbox then
+    local brk = is_glued(el) and "" or "\\allowbreak"
     return pandoc.RawInline("latex",
-      "\\leavevmode\\strut\\allowbreak\\mbox{\\texttt{" .. escape(text) .. "}}")
+      "\\leavevmode\\strut" .. brk .. "\\mbox{\\texttt{" .. escape(text) .. "}}")
   end
-  local esc = add_path_breaks(add_op_breaks(escape(text)))
-  return pandoc.RawInline("latex", "\\leavevmode\\strut\\texttt{" .. esc .. "}")
+  -- Se hai espazos onde partir, o acceso a un membro tampouco se parte:
+  -- `char letter = id.charAt(8);` non deixa `id.` ao final da liña.
+  local members = text:match("%s") ~= nil
+  local esc = add_op_breaks(escape(text), members)
+  if members then
+    esc = esc:gsub("::", "\2"):gsub("%->", "\3")
+      :gsub("([%w%)%]])%.", "%1\4")
+  end
+  esc = add_path_breaks(esc)
+  if members then
+    esc = esc:gsub("\2", "::"):gsub("\3", "->"):gsub("\4", ".")
+    -- Os espazos do monoespazado non estiran: o corte neles e diante do
+    -- código leva o mesmo estiramento ca o dunha palabra protexida.
+    -- O espazo vai diante: \relax comería o que o seguise.
+    esc = esc:gsub(" ", " " .. TOKEN_BREAK .. "{}")
+  end
+  local brk = (members and not is_glued(el)) and TOKEN_BREAK or ""
+  return pandoc.RawInline("latex", "\\leavevmode\\strut" .. brk .. "\\texttt{" .. esc .. "}")
 end
 local function table_code(el)
   if code_mbox(el) then return code_to_latex(el, true) end
@@ -693,12 +732,6 @@ local function is_body_token(text)
   rest = rest:gsub("([%w_%)%]])%.", "%1")
   return not rest:match("[%s/\\%.:=%?%-,;]")
 end
--- Unha palabra de código longa que xa non cabe ao final da liña pasa enteira
--- á seguinte, e pode deixar un oco maior ca o que admite o aliñamento á
--- esquerda (\RaggedRightRightskip); sen máis, TeX preferiría desbordar a
--- marxe. Diante dela vai un punto de corte co seu propio estiramento, que só
--- conta se se corta alí: se non, as dúas glues anúlanse.
-local TOKEN_BREAK = "\\hskip0pt plus 8em\\penalty0\\hskip0pt plus -8em\\relax"
 local function body_code(el)
   if not FORMAT:match("latex") then return nil end
   local text = el.text
@@ -706,10 +739,50 @@ local function body_code(el)
     return code_to_latex(el, true)
   end
   if is_body_token(text) then
-    return pandoc.RawInline("latex", "\\leavevmode\\strut" .. TOKEN_BREAK
+    local brk = is_glued(el) and "" or TOKEN_BREAK
+    return pandoc.RawInline("latex", "\\leavevmode\\strut" .. brk
       .. "\\mbox{\\texttt{" .. escape(text) .. "}}")
   end
   return code_to_latex(el, false)
+end
+local OPENERS = { "(", "[", "{", "\"", "'", "«", "“", "‘", "¿", "¡" }
+local function ends_with_opener(text)
+  for _, o in ipairs(OPENERS) do
+    if text:sub(-#o) == o then return true end
+  end
+  return false
+end
+local function only_openers(text)
+  while text ~= "" do
+    local found = false
+    for _, o in ipairs(OPENERS) do
+      if text:sub(1, #o) == o then text = text:sub(#o + 1); found = true; break end
+    end
+    if not found then return false end
+  end
+  return true
+end
+-- Se o signo vai solto, despois dun espazo, o punto de corte con estiramento
+-- do código protexido pasa a ir diante del: `(cursor.next().isReturned())`
+-- pode pasar enteiro, coa paréntese, á liña seguinte.
+local function mark_glued(inlines)
+  if not FORMAT:match("latex") then return nil end
+  local out = {}
+  for i = 1, #inlines do
+    local cur, prev = inlines[i], inlines[i - 1]
+    if cur.t == "Code" and prev and prev.t == "Str" and ends_with_opener(prev.text) then
+      cur.attributes[GLUED_ATTR] = "1"
+      local text = cur.text
+      local protected = #text <= BODY_MBOX_LEN or is_mbox(text) or is_body_token(text)
+      local before = inlines[i - 2]
+      if protected and only_openers(prev.text) and before
+          and (before.t == "Space" or before.t == "SoftBreak") then
+        table.insert(out, #out, pandoc.RawInline("latex", TOKEN_BREAK))
+      end
+    end
+    table.insert(out, cur)
+  end
+  return pandoc.Inlines(out)
 end
 -- Os anchos finais poden ser menores ca os mínimos, ou vir impostos polo
 -- autor. Relaxamos só o código que non cabe e volvemos medir a táboa coas
@@ -872,6 +945,7 @@ return {
       align_decimals(tbl)
       return result
     end },
+  { Inlines = mark_glued },
   -- O código das táboas segue a política coa que se calcularon os anchos,
   -- incluídas as relaxacións por falta de sitio; o resto, a de body_code.
   -- En orde descendente,
