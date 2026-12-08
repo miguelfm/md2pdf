@@ -29,8 +29,9 @@
     \rightmargin=\leftmargin
     \labelwidth=0pt\labelsep=0pt\topsep=0pt\partopsep=0pt
   }%
-    \item[]\origtableofcontents
+    \item[]\directlua{mdpdf_toc.in_toc=true}\origtableofcontents
   \end{list}%
+  \directlua{mdpdf_toc.in_toc=false}%
 }
 
 \newcommand*\mdpdfTocEntry[4]{%
@@ -84,6 +85,8 @@
   \@ifundefined{origtableofcontents}{}{%
     \renewcommand*\tableofcontents{%
       \begingroup
+        % Texto das entradas sen xustificar, para poder equilibrar as liñas
+        \DeclareTOCStyleEntries[raggedentrytext=true]{tocline}{section,subsection,subsubsection}%
         \mdpdfTocBodyWidth=\linewidth
         \mdpdfTocReference=0.8\linewidth
         \mdpdfTocWidth=\mdpdfTocReference

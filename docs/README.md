@@ -701,6 +701,14 @@ Standalone small tables retain the simpler rows-plus-five reservation, without e
 
 PDF output fits the table of contents to the narrowest tested width that preserves each entry's line count and existing hyphenation points. It measures the actual KOMA-Script paragraphs, fonts, indentation, and page numbers. The reference width is 80% of the text area; candidates are spaced 0.5 mm apart. The line carrying a page number must leave at least 1.25 em between the title and the first digit. Earlier lines retain the style's right-hand reservation.
 
+At the reference width, an entry whose last line would leave less than that gap may take one more line instead; at every other width, the extra line is rejected. Entry text is ragged-right, and while the TOC is typeset a `pre_linebreak_filter` applies three rules to the title:
+
+- no break after short function words (Galician articles, prepositions, contractions, and conjunctions, plus common English and Spanish ones);
+- the last word never stands alone on its line, and words are not hyphenated;
+- when an entry takes two lines, the allowed break that leaves the two parts closest in length is chosen, provided it still fits on two lines.
+
+For example, `12 Seguimento da programación / e avaliación da práctica docente` instead of `… da práctica / docente`.
+
 The result is cached between LaTeX passes and checked again before rendering. A change in the TOC references, unsupported vertical content, or a failed measurement keeps the reference width and produces a warning. If the final references still do not stabilize, conversion retries once at the reference width and then fails if instability remains. These checks do not introduce an unlimited rerun loop.
 
 Set `toc-auto-width: false` in front matter or external metadata to retain the fixed reference width. HTML and DOCX output are unaffected. The implementation is in `toc-width.tex` and `toc-width.lua`.

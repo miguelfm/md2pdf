@@ -130,10 +130,63 @@ class TocWidthPdfTests(unittest.TestCase):
             fixed_gap = self.entry_gap(fixed[0], title)
             self.assertGreaterEqual(auto_gap, 5.7)
             self.assertLess(auto_gap, fixed_gap-5)
-            self.assertNotIn('keeping reference width', result.stderr)
+            self.assertNotIn('md2pdf TOC:', result.stderr)
             self.assertEqual(len(auto), len(fixed))
             for index in range(1, len(auto)):
                 self.assertEqual(auto[index].get_pixmap().samples, fixed[index].get_pixmap().samples)
+
+    @staticmethod
+    def toc_lines(page):
+        groups = {}
+        for block in page.get_text('dict')['blocks']:
+            for line in block.get('lines', []):
+                for span in line['spans']:
+                    if span['text'].strip():
+                        groups.setdefault(round(span['origin'][1], 1), []).append(span)
+        lines = []
+        for y in sorted(groups):
+            spans = sorted(groups[y], key=lambda s: s['bbox'][0])
+            lines.append((' '.join(s['text'].strip() for s in spans),
+                          spans[0]['bbox'][0], max(s['bbox'][2] for s in spans)))
+        return lines
+
+    def test_entries_without_page_number_gap_wrap_at_phrase_boundaries(self):
+        import pymupdf
+        title = 'Fundamentos da programación orientada a obxectos'
+        endings = ['', 'con', 'para', 'Java', 'sobre', 'simples']
+        body = '# Proba\n\n' + ''.join('## Sección\n\nTexto.\n\n### ' + (title + ' ' + ending).strip() + '\n\nTexto.\n\n'
+                                       for ending in endings)
+        with tempfile.TemporaryDirectory() as directory:
+            path, result = self.convert(directory, 'separacion', body)
+            self.assertNotIn('md2pdf TOC:', result.stderr)
+            pdf = pymupdf.open(path)
+            lines = [line[0] for page in pdf if 'Índice' in page.get_text() for line in self.toc_lines(page)]
+            for ending in endings:
+                full = (title + ' ' + ending).strip()
+                self.assertGreaterEqual(self.entry_gap(pdf[0], full.split()[-1]), 5.7, full)
+            wrapped = 0
+            for line in lines:
+                words = line.split()
+                if line.startswith(('Proba', 'Índice')) or len(words) < 2:
+                    continue
+                if not words[-1].isdigit():
+                    # Primeira liña dunha entrada partida
+                    wrapped += 1
+                    self.assertNotIn(words[-1], {'a', 'da', 'con', 'para'}, line)
+                elif not re.fullmatch(r'\d+(\.\d+)*', words[0]):
+                    # Liña final dunha entrada partida
+                    self.assertGreater(len(words), 2, line)
+            self.assertGreater(wrapped, 0)
+
+    def test_last_word_and_function_words_stay_with_their_phrase(self):
+        import pymupdf
+        title = 'Primeira e última ocorrencia: a mesma busca en dous sentidos'
+        body = '# Proba\n\n## Buscar\n\nTexto.\n\n### ' + title + '\n\nTexto.\n\n### Contar: continuar despois de atopar\n\nTexto.\n'
+        with tempfile.TemporaryDirectory() as directory:
+            path, result = self.convert(directory, 'palabras', body)
+            texts = [line[0] for line in self.toc_lines(pymupdf.open(path)[0])]
+            self.assertIn('1.1 Primeira e última ocorrencia:', texts)
+            self.assertIn('a mesma busca en dous sentidos 1', texts)
 
     def test_actual_three_digit_page_numbers_are_reserved(self):
         import pymupdf
@@ -143,7 +196,7 @@ class TocWidthPdfTests(unittest.TestCase):
             pdf = pymupdf.open(path)
             self.assertIn('999', pdf[0].get_text())
             self.assertGreaterEqual(self.entry_gap(pdf[0], 'Introdución'), 5.7)
-            self.assertNotIn('keeping reference width', result.stderr)
+            self.assertNotIn('md2pdf TOC:', result.stderr)
 
     def test_vertical_math_falls_back_explicitly(self):
         text = '# Fórmula\n\n## Fracción $\\frac{1}{2}$\n\nTexto.\n'

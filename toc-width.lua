@@ -160,12 +160,17 @@ function M.measure(head,entry)
   M.current.entries[entry]=value
   if unsupported then reject('unsupported entry content') end
   if overflow>tex.sp('0.05mm') then reject('overflow') end
-  if gap<M.gap then reject('insufficient page-number gap') end
+  if gap<M.gap then
+    -- Á largura de referencia, unha entrada sen separación suficiente pode
+    -- pasar o final do título á liña seguinte; nas demais, non se admite.
+    if M.current.phase=='baseline' then value.extra=true
+    else reject('insufficient page-number gap') end
+  end
   if M.current.phase~='baseline' then
     local base=M.baseline[entry]
     if not base then reject('missing reference entry')
     else
-      if value.lines>base.lines then reject('additional lines') end
+      if value.lines>base.lines+(base.extra and 1 or 0) then reject('additional lines') end
       if not subset(breaks,base.breaks) then reject('new hyphenation') end
     end
   end
@@ -255,4 +260,121 @@ luatexbase.add_to_callback('post_linebreak_filter',function(head)
   if M.active_entry then M.measure(head,M.active_entry) end
   return head
 end,'md2pdf.toc.width')
+-- Quebras das entradas, só mentres se compón o índice (M.in_toc):
+--   - non se corta despois dunha palabra curta de función;
+--   - a última palabra do título non queda soa na súa liña;
+--   - as palabras non se dividen;
+--   - se a entrada ocupa dúas liñas, escóllese o corte permitido que deixa
+--     as dúas partes do título máis parecidas en lonxitude.
+local function_words = {}
+for word in ([[a á ao aos as ás o os e ou nin de do da dos das en no na nos nas
+  un unha uns unhas con co coa cos coas por polo pola polos polas sen para que
+  se ata cara the of and or to in on for with el la los las y del al]]):gmatch('%S+') do
+  function_words[word] = true
+end
+local glue, kern, penalty = node.id('glue'), node.id('kern'), node.id('penalty')
+local inside_word = {[glyph]=true, [kern]=true, [disc]=true}
+local neutral = {[penalty]=true, [node.id('whatsit')]=true}
+for _, name in ipairs({'local_par', 'par', 'dir'}) do
+  local id = node.id(name)
+  if id then neutral[id] = true end
+end
+
+local function bare(text)
+  text = text:gsub('^[%p«»“”‘’]+', ''):gsub('[%p«»“”‘’]+$', '')
+  return unicode.utf8.lower(text)
+end
+
+-- Espazos interiores do título: cola normal entre dúas palabras. Unha caixa,
+-- un recheo infinito ou calquera outro nodo separa o título do número.
+local function title_spaces(head)
+  local items, word = {}, nil
+  local function close()
+    if word then items[#items+1] = word; word = nil end
+  end
+  for n in node.traverse(head) do
+    if n.id == glyph then
+      word = word or {chars={}, first=n}
+      word.chars[#word.chars+1] = glyph_text(n) or '?'
+      word.last = n
+    elseif word and (n.id == kern or n.id == disc) then
+      word.last = n
+    elseif not neutral[n.id] then
+      close()
+      if n.id == glue and n.stretch_order == 0 and n.shrink_order == 0 then
+        items[#items+1] = {space=n}
+      else
+        items[#items+1] = {}
+      end
+    end
+  end
+  close()
+  local spaces = {}
+  for i = 2, #items-1 do
+    local before, space, after = items[i-1], items[i], items[i+1]
+    if space.space and before.chars and after.chars then
+      spaces[#spaces+1] = {node=space.space, word=bare(table.concat(before.chars)),
+                           first=before.first, last=after.last}
+    end
+  end
+  return spaces
+end
+
+local function forbid(head, space)
+  local p = node.new(penalty); p.penalty = 10000
+  head = node.insert_before(head, space, p)
+  return head, p
+end
+
+-- Compón unha copia: número de liñas e se algunha desborda.
+local function trial(head)
+  local lines = tex.linebreak(node.copy_list(head))
+  local count, overflow = 0, false
+  for line in node.traverse_id(hlist, lines) do
+    count = count+1
+    local natural, shrink = node.dimensions(line.head), 0
+    for g in node.traverse_id(glue, line.head) do
+      if g.shrink_order == 0 then shrink = shrink+g.shrink end
+    end
+    if natural-shrink > line.width+tex.sp('0.1pt') then overflow = true end
+  end
+  node.flush_list(lines)
+  return count, overflow
+end
+
+function M.toc_breaks(head)
+  for d in node.traverse_id(disc, head) do
+    if d.subtype == 2 or d.subtype == 3 then d.penalty = 10000 end
+  end
+  local spaces = title_spaces(head)
+  if #spaces == 0 then return head end
+  local allowed = {}
+  for i, space in ipairs(spaces) do
+    if i == #spaces or function_words[space.word] then head = forbid(head, space.node)
+    else allowed[#allowed+1] = space end
+  end
+  if #allowed < 2 or trial(head) ~= 2 then return head end
+  local first, last = spaces[1].first, spaces[#spaces].last.next
+  for _, space in ipairs(allowed) do
+    space.difference = math.abs(node.dimensions(first, space.node)-node.dimensions(space.node.next, last))
+  end
+  table.sort(allowed, function(x, y) return x.difference < y.difference end)
+  for _, choice in ipairs(allowed) do
+    local added = {}
+    for _, space in ipairs(allowed) do
+      if space ~= choice then
+        local p; head, p = forbid(head, space.node); added[#added+1] = p
+      end
+    end
+    local count, overflow = trial(head)
+    if count == 2 and not overflow then return head end
+    for _, p in ipairs(added) do head = node.remove(head, p); node.free(p) end
+  end
+  return head
+end
+
+luatexbase.add_to_callback('pre_linebreak_filter',function(head)
+  if M.in_toc then return M.toc_breaks(head) end
+  return head
+end,'md2pdf.toc.breaks')
 return M
