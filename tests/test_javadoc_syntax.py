@@ -46,6 +46,19 @@ class JavadocSyntaxTests(unittest.TestCase):
         self.assertIn(r'\AnnotationTok{\{@code IO.println\}}', latex)
 
 
+    def test_html_tag_is_one_token(self):
+        # Caso da U4A4 de PROG: `<p>` saía con `<` e `>` nunha cor e `p`
+        # noutra. Agora é unha soa etiqueta, da cor das de Javadoc.
+        source = '```java\n/**\n * Resumo.\n * <p>Outro parágrafo.\n */\n```\n'
+        result = subprocess.run(
+            ['pandoc', '-f', 'markdown', '-t', 'latex',
+             f'--syntax-definition={SYNTAX}'],
+            input=source, capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(r'\AnnotationTok{\textless{}p\textgreater{}}', result.stdout)
+        self.assertNotIn(r'\KeywordTok{p}', result.stdout)
+
+
 class JavadocSyntaxInstallTests(unittest.TestCase):
     def test_installer_copies_javadoc_syntax(self):
         spec = importlib.util.spec_from_file_location(

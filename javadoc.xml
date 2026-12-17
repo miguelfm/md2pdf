@@ -26,6 +26,8 @@
 				<RegExpr attribute="JavadocFS" context="Javadocar" String="[!?.](\s*$|\s(?![\da-z]))|^\s*\**\s*(?=@(author|deprecated|exception|param|return|see|serial|serialData|serialField|since|throws|version)(\s|$))"/>
 				<IncludeRules context="FindInlineTag"/>
 				<IncludeRules context="##Comments"/>
+				<!-- md2pdf: unha etiqueta HTML, como <p>, é unha soa unidade, da cor das etiquetas -->
+				<RegExpr attribute="HtmlTag" context="#stay" String="&lt;/?[A-Za-z][A-Za-z0-9]*(\s[^&lt;&gt;]*)?/?&gt;"/>
 				<!-- md2pdf: texto da primeira frase como comentario -->
 				<DetectIdentifier attribute="JavadocFS"/>
 				<IncludeRules context="##HTML"/>
@@ -59,6 +61,7 @@
 				<WordDetect attribute="BlockTag" context="#stay" String="@version"/>
 				<IncludeRules context="FindInlineTag"/>
 				<IncludeRules context="##Alerts"/>
+				<RegExpr attribute="HtmlTag" context="#stay" String="&lt;/?[A-Za-z][A-Za-z0-9]*(\s[^&lt;&gt;]*)?/?&gt;"/>
 				<!-- md2pdf: resto do texto como comentario -->
 				<DetectIdentifier attribute="Javadoc"/>
 				<IncludeRules context="##HTML"/>
@@ -94,6 +97,7 @@
 			<itemData name="InlineTag"    defStyleNum="dsAnnotation" bold="0" italic="0" spellChecking="false"/>
 			<itemData name="JavadocParam" defStyleNum="dsAnnotation" bold="0" italic="1" spellChecking="false"/>
 			<itemData name="SeeTag"       defStyleNum="dsAnnotation" bold="0" italic="1" spellChecking="false"/>
+			<itemData name="HtmlTag"      defStyleNum="dsAnnotation" bold="0" italic="0" spellChecking="false"/>
 			<itemData name="JavadocFS"    defStyleNum="dsComment" bold="1" italic="0" spellChecking="false"/>
 			<itemData name="Javadoc"      defStyleNum="dsComment"/>
 		</itemDatas>
