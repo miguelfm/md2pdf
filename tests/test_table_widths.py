@@ -241,6 +241,26 @@ body-font: serif
         latex = self.render_latex('Nun grupo, con `checked(in_array(...))`.\n')
         self.assertIn(r'\mbox{\texttt{checked(in\_array(...))}}', latex)
 
+    def test_body_inline_tag_is_not_split(self):
+        # Caso da U4A4 de PROG: `{@link` quedaba só ao final da liña.
+        latex = self.render_latex(
+            'Un método con parámetros, como en `{@link String#substring(int)}`.\n')
+        flat = ' '.join(latex.split())
+        self.assertIn(r'\penalty0\hskip0pt plus -8em\relax'
+                      r'\mbox{\texttt{\{@link String\#substring(int)\}}}', flat)
+
+    def test_long_body_inline_tag_keeps_break_points(self):
+        latex = self.render_latex(
+            'Texto `{@link PayRule#monthlyPayCents() o contrato de todas}` longo.\n')
+        self.assertNotIn(r'\mbox{\texttt{\{@link', latex)
+        self.assertIn(r'\{@link \hskip0pt plus 8em', latex)
+
+    def test_table_inline_tag_is_not_split(self):
+        latex = self.render_latex(
+            '| Etiqueta | Que achega |\n|---|---|\n'
+            '| `{@link Tipo#metodo()}` | Ligazón a outro elemento da API |\n')
+        self.assertIn(r'\mbox{\texttt{\{@link Tipo\#metodo()\}}}', latex)
+
     def test_body_code_keeps_short_arguments_with_call(self):
         latex = self.render_latex(
             'Texto `evt -> calcButtonActionPerformed(evt)` longo.\n')

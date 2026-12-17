@@ -152,8 +152,20 @@ local function code_segments(text, underscores)
   if cur ~= "" then table.insert(parts, cur) end
   return parts
 end
+-- Unha etiqueta en liña de Javadoc ou de PHPDoc, como
+-- `{@link String#substring(int)}` ou `{@code texto}`, é unha unidade: partida
+-- no espazo, deixa `{@link` só ao final da liña. No texto corrido trátase coma
+-- unha palabra de código, ata BODY_TOKEN_LEN caracteres. Nas táboas, onde
+-- obriga a ensanchar a columna, só ata MAX_TAG_LEN; se a columna non a colle,
+-- reláxase coma calquera código protexido.
+local MAX_TAG_LEN = 25
+local function is_inline_tag(text, max)
+  return text:match("^{@%a+[^{}]*}$") ~= nil
+    and (utf8.len(text) or #text) <= max
+end
 local function code_mbox(el)
-  return not el.attributes[WRAP_ATTR] and is_mbox(el.text)
+  return not el.attributes[WRAP_ATTR]
+    and (is_mbox(el.text) or is_inline_tag(el.text, MAX_TAG_LEN))
 end
 local function unbreakable_len(el)
   if code_mbox(el) then
@@ -751,7 +763,7 @@ local function body_code(el)
   if #text <= BODY_MBOX_LEN or is_mbox(text) then
     return code_to_latex(el, true)
   end
-  if is_body_token(text) then
+  if is_body_token(text) or is_inline_tag(text, BODY_TOKEN_LEN) then
     local brk = is_glued(el) and "" or TOKEN_BREAK
     return pandoc.RawInline("latex", "\\leavevmode\\strut" .. brk
       .. "\\mbox{\\texttt{" .. escape(text) .. "}}")
@@ -787,6 +799,7 @@ local function mark_glued(inlines)
       cur.attributes[GLUED_ATTR] = "1"
       local text = cur.text
       local protected = #text <= BODY_MBOX_LEN or is_mbox(text) or is_body_token(text)
+        or is_inline_tag(text, BODY_TOKEN_LEN)
       local before = inlines[i - 2]
       if protected and only_openers(prev.text) and before
           and (before.t == "Space" or before.t == "SoftBreak") then

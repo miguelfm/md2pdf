@@ -411,7 +411,7 @@ The threshold counts source lines, rather than wrapped visual lines. Avoid a thr
 
 By default, inline code is monospaced, with a theme-colored foreground and no background. `--inline-pill`, `inline-pill: true`, or `\mdpdfinlinepilltrue` enables the experimental pill background: subtle gray `#F0F2F5` by day, cream `#EDE8DC` at night, and transparent in print. Rounded corners and horizontal padding are 1.5 pt, with no vertical padding to disturb paragraph leading.
 
-Short inline code is protected from splitting: at most 8 characters, or at most 15 without separators, with a separate 20-character rule outside tables. Outside tables, code without spaces or separators other than underscores and parentheses, such as `session_get_cookie_params()`, is also kept whole up to 40 characters. An underscore does not by itself split a protected identifier. Longer paths and expressions can break at separators without visible hyphens.
+Short inline code is protected from splitting: at most 8 characters, or at most 15 without separators, with a separate 20-character rule outside tables. Outside tables, code without spaces or separators other than underscores and parentheses, such as `session_get_cookie_params()`, is also kept whole up to 40 characters. A Javadoc or PHPDoc inline tag, such as `{@link String#substring(int)}`, is one unit: it is kept whole up to 40 characters outside tables and up to 25 inside them, so `{@link` never ends a line on its own. An underscore does not by itself split a protected identifier. Longer paths and expressions can break at separators without visible hyphens.
 
 In tables, if protected code does not fit the assigned cell, it can break at spaces, operators, and separators, then underscores as a secondary option. Automatic widths use the same segmentation; manual widths are respected. A warning indicates code that still cannot fit. There are no arbitrary breaks inserted into identifiers to hide a width problem.
 
@@ -886,6 +886,7 @@ Important `auto-table-widths.lua` parameters include:
 | `MAX_CELL_LEN = 60` | Effective cell-length cap |
 | `CHAR_WIDTH = 0.013` | Estimated mono character width as a fraction of the line |
 | `MAX_MBOX_LEN = 15` | Short-code protection limit, alongside the shorter unconditional rule |
+| `MAX_TAG_LEN = 25` | Longest Javadoc or PHPDoc inline tag kept whole in a table cell |
 | `NATURAL_MAX_TOTAL = 0.85` | Natural-width table threshold |
 | `SANS_REGULAR_PT`, `SERIF_PT` | Measured body-font glyph widths at table size |
 | `SANS_BOLD_PT` | Bold heading glyph widths |
