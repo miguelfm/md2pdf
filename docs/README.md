@@ -807,14 +807,15 @@ The title page is generated as LaTeX and injected with Pandoc `-B` separately fr
 
 A4 side margins are 22 mm, leaving a 166 mm text area (about 472.3 pt). Top/bottom margins are 14/16 mm, with 7 mm footskip. These defaults balance room for code and tables with readable prose.
 
-`ragged2e` settings include:
+`ragged2e` and hyphenation settings include:
 
 ```latex
-\setlength{\RaggedRightRightskip}{0pt plus 3.8em}
+\setlength{\RaggedRightRightskip}{0pt plus 5em}
 \RaggedRightParfillskip=0pt plus 0.75\textwidth
+\hyphenpenalty=200
 ```
 
-The right-skip setting encourages moderate line lengths; the paragraph-fill setting discourages very short final lines without inserting rigid boxes. Actual line lengths and page density depend on content and fonts. HTML uses `text-wrap: pretty` where supported. These choices do not by themselves certify accessibility conformance.
+At 13 pt across a 166 mm (36.2 em) measure, `5em` gives a ~13.8% rag zone — wide enough to avoid forced hyphenation ahead of unbreakable inline-code tokens (up to 20 characters) without producing the jagged right edge of `\raggedright`. Raising `\hyphenpenalty` from TeX's default `50` to `200` discourages premature line-ending breaks used solely to rebalance adjacent lines while still allowing hyphenation of long words. The paragraph-fill setting discourages very short final lines without inserting rigid boxes. Actual line lengths and page density depend on content and fonts. HTML uses `text-wrap: pretty` where supported. These choices do not by themselves certify accessibility conformance.
 
 ### Fonts and color
 

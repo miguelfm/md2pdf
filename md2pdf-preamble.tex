@@ -20,7 +20,9 @@
 }
 % ── Aliñamento á esquerda ───────────────────────────────────
 \usepackage{ragged2e}
-\setlength{\RaggedRightRightskip}{0pt plus 3.8em}
+% 5em (~13,8 % dos 36,2 em da caixa de 166 mm a 13 pt): folgura para non forzar
+% particións diante de código en liña indivisíbel, sen os dentes de \raggedright.
+\setlength{\RaggedRightRightskip}{0pt plus 5em}
 \AtBeginDocument{%
   % Evita palabras soltas ao final de parágrafo (runts) penalizando colas < 25%
   \RaggedRightParfillskip=0pt plus 0.75\textwidth
@@ -37,6 +39,9 @@
 \displaywidowpenalty=2000
 
 % ── Hifenación e saltos de páxina ─────────────────────────────
+% 200 (fronte ao 50 por defecto) disuade cortes prematuros para compensar liñas
+% veciñas sen desactivar a partición de palabras longas.
+\hyphenpenalty=200
 \brokenpenalty=5000
 \doublehyphendemerits=10000
 \finalhyphendemerits=5000
