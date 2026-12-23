@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from md2pdf import process
-from md2pdf.cache import MAX_AGE_DAYS, cache_dir, prune
+from md2pdf.cache import MAX_AGE_DAYS, cache_dir, prune, store
 from md2pdf.diagrams import processor
 
 
@@ -45,11 +45,11 @@ class StoreTests(unittest.TestCase):
     def test_a_diagram_that_another_conversion_is_reading(self):
         # En Windows non se pode substituír ata que a outra o pecha
         with patch('os.replace', side_effect=[PermissionError, PermissionError, None]) as replace:
-            processor._store(Path('novo.pdf'), Path('gardado.pdf'))
+            store(Path('novo.pdf'), Path('gardado.pdf'))
         self.assertEqual(replace.call_count, 3)
         with patch('os.replace', side_effect=PermissionError), patch('time.sleep'), \
                 self.assertRaises(PermissionError):
-            processor._store(Path('novo.pdf'), Path('gardado.pdf'))
+            store(Path('novo.pdf'), Path('gardado.pdf'))
 
 
 @unittest.skipUnless(os.name == 'posix', 'grupos de procesos de POSIX')

@@ -48,6 +48,20 @@ class AssetListTests(unittest.TestCase):
         self.assertEqual(sorted(re.findall(r'^```\{\.([\w-]+) caption=', sample, re.M)),
                          sorted(load_installer().DIAGRAM_BLOCKS.values()))
 
+    def test_the_sample_only_has_what_is_installed(self):
+        installer, samples = load_installer(), []
+        for missing in (set(), {'dot', 'rsvg-convert'}):
+            with patch.object(installer.subprocess, 'run') as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                run.return_value = subprocess.CompletedProcess([], 0, stdout='')
+                self.assertTrue(installer._try_conversions(ROOT, Path('md2pdf'), missing))
+            work = Path(run.call_args.kwargs['cwd'])
+            self.addCleanup(shutil.rmtree, work)
+            samples.append((work / 'proba.md').read_text(encoding='utf-8'))
+        for text in ('](data:image/svg+xml', '{.dot '):
+            self.assertEqual([text in sample for sample in samples], [True, False], text)
+        self.assertIn('{.d2 ', samples[1])
+
 
 @unittest.skipIf(sys.platform == 'win32', 'instalación en Linux')
 class InstallTests(unittest.TestCase):

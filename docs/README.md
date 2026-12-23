@@ -65,7 +65,9 @@ For **HTML and DOCX**, Pandoc is enough: the TeX packages are only for PDF. The 
 
 Source Sans 3 is the default body and heading font; Source Serif 4 is used with `--serif`, Source Code Pro for code, and STIX Two Math for equations. The TeX packages above include the previous versions of the first two, Source Sans Pro and Source Serif Pro, which md2pdf uses when it does not find the current ones. On Arch, `adobe-source-sans-fonts` and `adobe-source-serif-fonts` provide the latter.
 
-The Python libraries are optional too. PyYAML is needed for nested `diagrams:` settings, vl-convert-python draws Vega-Lite charts, and PyMuPDF and Pillow validate the diagrams and measure their text. The installer takes care of them.
+[SVG images](#svg-images) in PDF and DOCX need a browser: the one that Mermaid CLI installs, Edge, which comes with Windows, Chrome, or Chromium. If there is none, `rsvg-convert` is enough; its package is `librsvg` on Arch, `librsvg2-bin` on Debian and Ubuntu, and `librsvg2-tools` on Fedora.
+
+The Python libraries are optional too. PyYAML is needed for nested `diagrams:` settings, vl-convert-python draws Vega-Lite charts, and PyMuPDF and Pillow validate the diagrams and measure their text; PyMuPDF is also needed for SVG images. The installer takes care of them.
 
 ### Install md2pdf
 
@@ -576,6 +578,25 @@ Informative images need descriptive text. Purely decorative images can use `![](
 
 An image without explicit dimensions keeps its natural size, reduced if necessary to fit the line and the page. A figure taller than the page is reduced until its caption fits below it. Set a width, such as `{width=60%}`, when the natural size is not the right one.
 
+### SVG images
+
+SVG images are used like any other, from a file (`.svg` or `.svgz`), a URL, or a data URI:
+
+```markdown
+![Network of the classroom](img/network.svg){#fig:network width=80%}
+```
+
+HTML embeds them as they are. LaTeX cannot read SVG, and Word does not show all of it, so md2pdf converts them first with a browser: to vector PDF, where text can still be selected and searched, and to high-resolution PNG for DOCX. They look as they do on a web page, including the HTML labels, embedded fonts, and CSS variables in what draw.io, Excalidraw, or Figma export. The result is cached, like that of the diagrams.
+
+- The natural size is that of the `width` and `height` of the SVG, or that of its `viewBox`.
+- Text in a font that is not installed is shown in a similar one. When exporting, embed the fonts or convert the text to paths if it has to be identical everywhere.
+- Pictures linked from inside the SVG are included if their path is right. External style sheets are not.
+- An image that cannot be converted is replaced by its description, with a warning that says why. With `--strict`, the conversion fails.
+
+With `rsvg-convert` instead of a browser, the labels of draw.io come out blurred and the image ends with `Text is not SVG - cannot display`.
+
+### Screenshot borders
+
 Screenshot borders are not implemented reliably; see [possible future work](#possible-future-work).
 
 ## File attachments
@@ -785,6 +806,7 @@ md2pdf/
 │   ├── html_validation.py     HTML output checks
 │   ├── converter.py           Conversion orchestration
 │   ├── aux_files.py           LaTeX auxiliary files kept for the next conversion
+│   ├── svg.py                 SVG images for LaTeX and Word
 │   ├── cache.py               Personal cache directory and expiry
 │   ├── ims.py                 IMS packaging
 │   ├── process.py             External programs: timeouts and interruption
@@ -873,6 +895,14 @@ To experiment with native color emoji, customize `ICONS` in `emoji.lua` and conf
 An early nested Python → Pandoc → Lua → mmdc → Chromium pipeline could hang while Chromium inherited file descriptors and waited for input. Python subprocess control allows explicit `stdin=DEVNULL`, controlled environment, and timeouts. Mermaid's Puppeteer configuration uses `--no-sandbox` for environments where Chromium's sandbox is unavailable; documents must therefore be trusted.
 
 Preprocessing produces ordinary Markdown images with explicit sizes. Pandoc then receives standard image content, avoiding renderer subprocesses inside Lua filters.
+
+For the same reason, SVG images are not converted by a filter. If the text of a document suggests that it has any, md2pdf asks Pandoc for its tree in JSON (0.05 s), replaces the images in it, and goes on from there. Documents without SVG images follow the usual path.
+
+### Why draw SVG images with a browser?
+
+Pandoc converts them with `rsvg-convert`, which has no maintained package for Windows and does not support the HTML text that draw.io and similar tools export. The other candidates are worse: vl-convert, already used for Vega-Lite, silently drops the text whose font is missing and paints modern CSS colors black; Inkscape is a large program only for this. A browser is what SVG files are tested with, every Windows has one, and Mermaid already needs it.
+
+In a test with some 300 images from all kinds of programs, the browser gave the same size as `rsvg-convert` in all that both could draw. It takes 0.1 to 0.2 s per image on Linux and about 2 s with Edge on Windows, the first time.
 
 ### Where the time goes
 

@@ -18,10 +18,11 @@ import tempfile
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from . import aux_files
+from . import aux_files, svg
 from .assets import MissingAssetError, resolve_highlight
 from .config import OUTPUT_EXTENSIONS
 from .diagrams import DiagramStats, process_diagrams
+from .diagrams.common import FORMAT_BY_ENGINE
 from .diagrams.processor import MAX_WORKERS
 from .diagrams.renderers import RENDERERS
 from .diagrams.settings import load_diagram_defaults
@@ -212,7 +213,7 @@ def _report_diagrams(stats: DiagramStats) -> None:
             print(f'    ⚠  {label}: {message}', file=sys.stderr)
 
 
-def _print_debug(cmd: list[str], source: Path) -> None:
+def _print_debug(cmd: list[str], source: Path, markdown: Path) -> None:
     """Orde de Pandoc e copia dos fragmentos de LaTeX, para --debug."""
     print('\n  [DEBUG] Comando pandoc:')
     print('  ' + ' '.join(shlex.quote(arg) for arg in cmd))
@@ -223,7 +224,7 @@ def _print_debug(cmd: list[str], source: Path) -> None:
             copy = directory / Path(value).name
             shutil.copyfile(value, copy)
             print(f'  [DEBUG] {option} → {copy}')
-    shutil.copyfile(cmd[1], directory / f'{source.stem}.preprocesado.md')
+    shutil.copyfile(markdown, directory / f'{source.stem}.preprocesado.md')
     print()
 
 
@@ -443,9 +444,10 @@ def _build(processed: str, source: Path, work_dir: Path, template: Path | None,
 
     build = {'lualatex': build_lualatex_cmd, 'docx': build_docx_cmd,
              'html': build_html_cmd}[options.engine]
+    document, reading = _convert_svg_images(markdown, source, work_dir, options)
     cmd = build(**{
         **asdict(options),
-        'tmp_path': str(markdown),
+        'tmp_path': str(document),
         'output_path': str(result),
         'template': template,
         'toc': toc,
@@ -456,14 +458,36 @@ def _build(processed: str, source: Path, work_dir: Path, template: Path | None,
         'work_dir': work_dir,
     })
     if options.debug:
-        _print_debug(cmd, source)
+        _print_debug(cmd, source, markdown)
     # Desde LuaLaTeX tamén se pode exportar o .tex, que Pandoc non compila
     run = (_run_latex if options.engine == 'lualatex' and suffix.lower() == '.pdf'
            else _run_pandoc)
     stderr = run(cmd, source, work_dir, options)
-    _report_warnings(stderr)
+    _report_warnings(reading + stderr)
     _check_overflow(stderr, options.strict)
     return result
+
+
+def _convert_svg_images(markdown: Path, source: Path, work_dir: Path,
+                        options: ConversionOptions) -> tuple[Path, str]:
+    """O documento que hai que pasarlle a Pandoc, e o que avisou ao lelo.
+
+    Se ten imaxes SVG, é a súa árbore en JSON, coas imaxes xa en PDF ou PNG. HTML
+    leva os SVG tal cal.
+    """
+    fmt = FORMAT_BY_ENGINE[options.engine]
+    if fmt == 'svg' or not svg.may_have_images(markdown.read_text(encoding='utf-8')):
+        return markdown, ''
+    tree = markdown.with_suffix('.json')
+    stderr = _run_pandoc(['pandoc', str(markdown), '-s', '-o', str(tree)],
+                         source, work_dir, options)
+    changed, warnings = svg.convert_images(tree, fmt, source_dir=source.parent,
+                                           work_dir=work_dir, workers=options.diagram_workers)
+    for warning in warnings:
+        print(f'    ⚠  SVG: {warning}', file=sys.stderr)
+    if warnings and options.strict:
+        raise ConversionError('--strict: fallou a conversión das imaxes SVG')
+    return (tree, stderr) if changed else (markdown, '')
 
 
 def _check_html(result: Path, strict: bool) -> None:

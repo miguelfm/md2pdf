@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import sys
 from collections.abc import Iterable
@@ -62,6 +63,9 @@ _PACKAGES = {
     'mmdc': {'arch': 'mermaid-cli'},
     'npm': {'debian': 'npm', 'fedora': 'nodejs-npm', 'windows': 'OpenJS.NodeJS.LTS'},
     'venv': {'debian': 'python3-venv'},
+    # Para as imaxes SVG. En Windows non hai paquete, pero Edge vale igual
+    'rsvg-convert': {'arch': 'librsvg', 'debian': 'librsvg2-bin',
+                     'fedora': 'librsvg2-tools', 'windows': 'Microsoft.Edge'},
 }
 _PACKAGES['pdfcrop'] = _PACKAGES['lualatex']
 
@@ -132,6 +136,31 @@ def extend_path() -> None:
     if WINDOWS:
         entries += dirs_outside(entries)
     os.environ['PATH'] = os.pathsep.join(entries)
+
+
+def find_browser() -> str | None:
+    """Un Chromium que saiba imprimir sen abrir ventá.
+
+    Primeiro o que instala Mermaid CLI, feito para iso, que arrinca bastante antes.
+    """
+    cache = Path(os.environ.get('PUPPETEER_CACHE_DIR') or Path.home() / '.cache' / 'puppeteer')
+    name = 'chrome-headless-shell'
+    found = list(cache.glob(f'{name}/*/*/{name}{".exe" if WINDOWS else ""}'))
+    if found:
+        # O cartafol de cada un é linux-146.0.7680.153, win64-146.0.7680.153…
+        return str(max(found, key=lambda path: [
+            int(number) for number in re.findall(r'\d+', path.parts[-3])]))
+    if WINDOWS:
+        places = (Path(os.environ[variable], program)
+                  for program in ('Microsoft/Edge/Application/msedge.exe',
+                                  'Google/Chrome/Application/chrome.exe')
+                  for variable in ('ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA')
+                  if variable in os.environ)
+        return next((str(path) for path in places if path.is_file()), None)
+    # O de Ubuntu, en Snap, non ve os cartafoles temporais nin os ocultos
+    return next((path for path in map(shutil.which, (
+        'chromium', 'google-chrome-stable', 'google-chrome', 'microsoft-edge-stable',
+        'brave')) if path and not path.startswith('/snap/')), None)
 
 
 def fingerprint(program: str | Path) -> list[str | int]:

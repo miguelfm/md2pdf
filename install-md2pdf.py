@@ -39,7 +39,7 @@ try:
     from md2pdf.assets import asset_names
     from md2pdf.config import missing_fonts
     from md2pdf.cache import user_cache
-    from md2pdf.programs import (WINDOWS, dirs_outside, extend_path,
+    from md2pdf.programs import (WINDOWS, dirs_outside, extend_path, find_browser,
                                  install_commands, registry_path, same_dir)
 except ImportError as error:
     sys.exit(f'ERRO: falta o paquete md2pdf ao lado do instalador ({error}).\n'
@@ -70,7 +70,7 @@ PROGRAMS = {
 MODULES = {
     'yaml': ('PyYAML', 'opcional: clave diagrams nos metadatos'),
     'vl_convert': ('vl-convert-python>=1.7,<2', 'opcional: gráficas Vega-Lite'),
-    'pymupdf': ('PyMuPDF', 'opcional: comproba os diagramas e mide a súa letra'),
+    'pymupdf': ('PyMuPDF', 'opcional: imaxes SVG e comprobación dos diagramas'),
     'PIL': ('Pillow', 'opcional: comproba os diagramas en PNG'),
 }
 # Bloque de scripts/proba.md que debuxa cada un
@@ -350,11 +350,14 @@ def _missing_for_latex(source_dir: Path) -> list[str]:
 def _check_dependencies(source_dir: Path, python: str) -> set[str]:
     """Amosa o que hai e como se instala o que non. Devolve o que falta."""
     programs = [name for name in PROGRAMS if not shutil.which(name)]
+    if not find_browser() and not shutil.which('rsvg-convert'):
+        programs.append('rsvg-convert')
     modules = _missing_modules(python)
     latex = [] if 'lualatex' in programs else _missing_for_latex(source_dir)
 
     print('\n  ── Dependencias ──')
     rows = [(name, name, use) for name, use in PROGRAMS.items()]
+    rows += [('rsvg-convert', 'navegador ou rsvg-convert', 'opcional: imaxes SVG')]
     rows += [(module, re.split('[<>=]', name)[0], use)
              for module, (name, use) in MODULES.items()]
     for key, name, use in rows:
@@ -379,6 +382,8 @@ def _try_conversions(source_dir: Path, launcher: Path, missing: set[str]) -> boo
     for name in missing & DIAGRAM_BLOCKS.keys():
         text = re.sub(rf'^```{{\.{DIAGRAM_BLOCKS[name]} .*?^```\n', '', text,
                       flags=re.MULTILINE | re.DOTALL)
+    if 'rsvg-convert' in missing:
+        text = re.sub(r'^!\[.*\]\(data:image/svg.*\n', '', text, flags=re.MULTILINE)
     work = Path(tempfile.mkdtemp(prefix='md2pdf-proba-'))
     (work / SAMPLE.name).write_text(text, encoding='utf-8')
     print('\n  ── Comprobación ──')

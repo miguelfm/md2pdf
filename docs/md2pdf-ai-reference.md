@@ -494,6 +494,16 @@ An image without a width keeps its natural size, reduced if necessary to fit the
 
 PDF figures stay at their source location rather than floating. Place a figure after the paragraph introducing it; do not add LaTeX placement commands to ordinary teaching sources.
 
+### 16.4 SVG images
+
+Local `.svg` files work in PDF, DOCX, and HTML; no manual conversion to PNG or PDF is needed. Prefer SVG for exported drawings (draw.io, Excalidraw, Inkscape), because it stays sharp at any size.
+
+```markdown
+![Classroom network](images/network.svg){#fig:network width=80%}
+```
+
+Use Markdown syntax: an HTML `<img>` tag is lost in PDF and DOCX. The file must be valid XML with `xmlns="http://www.w3.org/2000/svg"`, and a `viewBox` or a `width` and `height`. In hand-written SVG, end every `font-family` list with `sans-serif`, `serif`, or `monospace`. An image that cannot be converted is replaced by its description with a `⚠  SVG:` warning, and fails strict mode.
+
 ## 17. References and links
 
 ### 17.1 Figures and tables
