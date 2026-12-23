@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import tempfile
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -236,7 +237,7 @@ def _draw(diagrams: list[_Diagram], cache: Path, directory: Path | None,
             try:
                 if not error:
                     validate_output(result, diagram.fmt)
-                    os.replace(result, diagram.output)
+                    _store(result, diagram.output)
             except (ValueError, OSError) as problem:
                 error = str(problem)
             errors[diagram.output] = error
@@ -244,6 +245,21 @@ def _draw(diagrams: list[_Diagram], cache: Path, directory: Path | None,
         diagram.error = errors.get(diagram.output, '')
     prune(cache)
     return {output for output, error in errors.items() if not error}
+
+
+def _store(result: Path, output: Path) -> None:
+    """Pon un debuxo na caché.
+
+    Windows non deixa substituír un ficheiro mentres o le outra conversión que
+    acaba de debuxar o mesmo; é cousa dun intre.
+    """
+    for wait in (.05, .1, .2, .4, .8):
+        try:
+            os.replace(result, output)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    os.replace(result, output)
 
 
 def _reuse(diagram: _Diagram, stats: DiagramStats) -> bool:
