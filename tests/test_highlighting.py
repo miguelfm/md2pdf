@@ -41,6 +41,11 @@ class HighlightingTests(unittest.TestCase):
         self.assertLess(latex.index(r'\end{Highlighting}'), reset)
         self.assertLess(reset, latex.rindex(r'\begin{Highlighting}'))
 
+    def test_ranges(self):
+        for spec in ('1-3,5', '1–3, 5', '3-1,5,2'):
+            latex = self.render(f'```java {{hl="{spec}"}}\nint x;\n```\n')
+            self.assertIn(r'\fvset{highlightlines={1,2,3,5}}', latex, spec)
+
     def test_html_preserves_code_and_highlight_attribute(self):
         html = self.render('```java {hl="1"}\nint x = 12;\n```\n', 'html5')
         self.assertIn('data-hl="1"', html)

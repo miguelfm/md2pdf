@@ -20,11 +20,12 @@
 local function parse_hl(spec)
   local nums = {}
   local seen = {}
-  for part in spec:gmatch('[^,]+') do
+  for part in spec:gsub('–', '-'):gmatch('[^,]+') do     -- admite tamén 5–7
     part = part:match('^%s*(.-)%s*$')
-    local a, b = part:match('^(%d+)%s*[-–]%s*(%d+)$')  -- soporta - e –
+    local a, b = part:match('^(%d+)%s*%-%s*(%d+)$')
     if a then
-      for i = tonumber(a), tonumber(b) do
+      a, b = tonumber(a), tonumber(b)
+      for i = math.min(a, b), math.max(a, b) do
         if not seen[i] then seen[i] = true; table.insert(nums, i) end
       end
     else

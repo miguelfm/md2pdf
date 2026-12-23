@@ -79,6 +79,22 @@ class AttachFilterTests(unittest.TestCase):
         self.assertIn('non existe o ficheiro adxunto code/A8/Missing.java',
                       result.stderr)
 
+    def test_names_with_spaces(self):
+        (self.dir / 'o meu.java').write_text(SOURCE)
+        for target in ('<o meu.java>', 'o%20meu.java'):
+            result = self.pandoc(f'[x]({target}){{.attach}}')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('desc={o meu.java}]{o meu.java}', result.stdout)
+        self.assertIn('download="o meu.java"',
+                      self.pandoc('[x](<o meu.java>){.attach}', 'html').stdout)
+
+    def test_names_latex_cannot_open_are_explained(self):
+        for name in ('a#b.java', 'a%b.java', 'a~b.java'):
+            (self.dir / name).write_text(SOURCE)
+            result = self.pandoc(f'[x](<{name}>){{.attach}}')
+            self.assertIn('LaTeX non admite', result.stderr)
+            self.assertIn(name, result.stderr)
+
     def test_url_stops_conversion(self):
         result = self.pandoc('[x](https://example.org/Demo.java){.attach}')
         self.assertNotEqual(result.returncode, 0)

@@ -146,9 +146,11 @@
 % Estilo baleiro que callouts.lua aplica ao final de cada callout;
 % os snippets --print/--night de lualatex.py redefínenno.
 \tcbset{md2pdf-callout/.style={}}
+\colorlet{quote-bg}{blue!3!white}
+\colorlet{quote-border}{blue!40!white}
 \renewenvironment{quote}{%
   \begin{tcolorbox}[
-    colback=blue!3!white, colframe=blue!40!white,
+    colback=quote-bg, colframe=quote-border,
     leftrule=3pt, rightrule=0pt, toprule=0pt, bottomrule=0pt,
     arc=2pt, outer arc=2pt, boxsep=3pt, left=8pt, right=8pt,
     top=4pt, bottom=4pt, before skip=0.45em, after skip=0.6em,
@@ -251,12 +253,7 @@
 \tcbset{md2pdf-code-font/.style={fontupper=\footnotesize}}
 \tcbset{md2pdf-code-break/.style={}}
 \makeatletter
-\@ifundefined{Shaded}{%
-  \newenvironment{Shaded}{}{}%
-}{%
-  \renewenvironment{Shaded}{}{}%
-}%
-\renewenvironment{Shaded}{%
+\newenvironment{mdpdf@codebox}{%
   \begin{tcolorbox}[
     enhanced,
     colback=code-bg, colframe=code-border, boxrule=0.5pt,
@@ -272,6 +269,25 @@
   ]%
 }{%
   \end{tcolorbox}%
+}
+% tcolorbox non parte unha caixa que vai dentro doutra, coma as dos avisos e as
+% citas, e dun listado máis alto ca a páxina perdíase o final. Alí, os que marca
+% keep-code.lua con LongCodeBlock van sen caixa, co fondo en cada liña.
+\newif\ifmdpdf@longcode
+\newenvironment{LongCodeBlock}{\mdpdf@longcodetrue}{}
+\newenvironment{mdpdf@codelines}{%
+  \par\addvspace{0.45em}%
+  \tcbset{md2pdf-code-font}\kvtcb@fontupper
+  \ifcsname FV@backgroundcolorboxoverlap\endcsname\fvset{backgroundcolor=code-bg}\fi
+}{\par\addvspace{0.7em}}
+% Pandoc só define Shaded se o documento ten código resaltado
+\let\Shaded\relax\let\endShaded\relax
+\newenvironment{Shaded}{%
+  \def\mdpdf@code{mdpdf@codebox}%
+  \ifmdpdf@longcode\ifnum\value{tcblayer}>0 \def\mdpdf@code{mdpdf@codelines}\fi\fi
+  \begin{\mdpdf@code}%
+}{%
+  \end{\mdpdf@code}%
 }
 \newenvironment{KeepCodeBlock}{%
   \tcbset{md2pdf-code-break/.style={unbreakable}}%
@@ -394,6 +410,60 @@
     \end{list}%
   }%
 }
+% ── Contido que sae do papel ──────────────────────────────────
+% Unha fila de táboa máis alta ca a páxina, ou unha fórmula máis longa ca a
+% liña, pérdense fóra do papel sen que LaTeX diga nada. Antes de escribir cada
+% páxina percórrense as súas caixas: se algunha letra ou imaxe queda a menos de
+% 5 mm do bordo de abaixo ou do dereito, converter.py le esta marca e avisa. O
+% número de páxina, o que máis se achega aos bordos, queda a máis distancia.
+\makeatletter
+\directlua{
+  local glyph, rule, glue = node.id('glyph'), node.id('rule'), node.id('glue')
+  local hlist, vlist, kern = node.id('hlist'), node.id('vlist'), node.id('kern')
+  local whatsit, matrix = node.id('whatsit'), node.subtype('pdf_setmatrix')
+  % x, y: punto de referencia da caixa, desde a esquina superior esquerda
+  function mdpdf_overflows(box, x, y, bottom, right, edge)
+    local vertical, base, box_edge = box.id == vlist, y, x + box.width
+    if vertical then y = y - box.height end
+    for n in node.traverse(box.head) do
+      local id = n.id
+      local inner = id == hlist or id == vlist
+      % As imaxes escaladas e o texto de TikZ van en caixas sen ancho, onde as
+      % medidas poden non ser as do papel: vale o bordo da caixa que as contén
+      local limit = edge or inner and n.width == 0 and box_edge or nil
+      if id == whatsit and n.subtype == matrix then
+        return base + box.depth > bottom or (edge or box_edge) > right
+      elseif vertical then
+        if inner then
+          if mdpdf_overflows(n, x + n.shift, y + n.height, bottom, right, limit) then return true end
+          y = y + n.height + n.depth
+        elseif id == rule then y = y + n.height + n.depth
+        elseif id == glue then y = y + node.effective_glue(n, box)
+        elseif id == kern then y = y + n.kern
+        end
+      else
+        local width = n.next and node.rangedimensions(box, n, n.next)
+          or node.rangedimensions(box, n)
+        if inner then
+          if mdpdf_overflows(n, x, y + n.shift, bottom, right, limit) then return true end
+        elseif id == glyph or id == rule and (n.subtype == 1 or n.subtype == 2) then
+          if y + n.depth > bottom or (edge or x + width) > right then return true end
+        end
+        x = x + width
+      end
+    end
+    return false
+  end
+}
+\AddToHook{shipout/before}{%
+  \ifnum\directlua{
+    local page = tex.box[\number\ShipoutBox]
+    tex.sprint(mdpdf_overflows(page, 0, page.height,
+      \number\dimexpr\paperheight-1in-\voffset-5mm\relax,
+      \number\dimexpr\paperwidth-1in-\hoffset-5mm\relax) and 1 or 0)}=1
+    \@latex@warning@no@line{MD2PDF_OVERFLOW \thepage}%
+  \fi}
+\makeatother
 % ── Iconas FontAwesome5 ───────────────────────────────────────
 \usepackage{fontawesome5}
 % \mdpdfnewicon{nome}{cor}{símbolo} define \iconnome, a orde que escribe

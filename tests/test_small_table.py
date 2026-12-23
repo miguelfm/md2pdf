@@ -191,6 +191,30 @@ Texto anterior.
         # A última fila remata normalmente en \\
         self.assertIn(r'7 & 7 \\' + '\n', latex)
 
+    def test_nothing_taller_than_a_page_is_declared_unbreakable(self):
+        def rubric(rows, words):
+            row = '| ' + ' | '.join(['Criterio'] + ['palabra ' * words] * 4) + ' |\n'
+            return '| A | B | C | D | E |\n|---|---|---|---|---|\n' + row * rows
+        self.assertIn(r'\begin{tabular}', self.render_latex(rubric(5, 5)))
+        # Cinco filas de parágrafos non caben nunha páxina: pode partir entre elas
+        latex = self.render_latex(rubric(5, 40))
+        self.assertNotIn(r'\begin{tabular}', latex)
+        self.assertIn(r'\begin{longtable}', latex)
+        self.assertNotIn(r'\\*', latex)
+        # Nunha longa protéxense só as filas que caben
+        protected = [self.render_latex(rubric(9, words)).count(r'\\*') for words in (5, 20, 60)]
+        self.assertEqual(protected, sorted(protected, reverse=True))
+        self.assertEqual((protected[0], protected[-1]), (5, 0))
+
+    def test_line_breaks_inside_cells_do_not_count_as_rows(self):
+        rule = '+-------+-------+\n'
+        rows = rule.join(f'| {i} un\\ | {i}     |\n| dous  |       |\n' for i in range(1, 9))
+        latex = self.render_latex(
+            f'{rule}| Col A | Col B |\n{rule.replace("-", "=")}{rows}{rule}')
+        ends = re.findall(r'^.*& (\d) \\\\(\*?)$', latex, re.MULTILINE)
+        self.assertEqual([number for number, _ in ends], list('12345678'))
+        self.assertEqual([number for number, star in ends if star], list('12347'))
+
     def test_captioned_table_has_subtle_repeated_header(self):
         rows = '\n'.join(f'| {i} | {i} |' for i in range(1, 8))
         latex = self.render_latex(

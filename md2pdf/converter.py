@@ -26,7 +26,7 @@ from .engines import build_docx_cmd, build_html_cmd, build_lualatex_cmd
 from .engines.lualatex import insert_activity_label
 from .html_validation import validate_html
 from .lint import lint_md
-from .markdown import find_heading, headings
+from .markdown import find_heading, headings, read_text
 from .metadata import filter_options, flag, load_metadata
 from .preprocess import preprocess_md
 from .process import run as run_process
@@ -34,6 +34,8 @@ from .process import run as run_process
 MARKDOWN_SUFFIXES = frozenset({'.md', '.markdown'})
 ENGINE_LABELS = {'lualatex': 'LuaLaTeX', 'docx': 'DOCX', 'html': 'HTML5'}
 DIAGRAM_LABELS = {renderer.name: renderer.label for renderer in RENDERERS}
+# Marca que deixa md2pdf-preamble.tex por cada páxina da que sae contido
+OVERFLOW_MARK = re.compile(r'MD2PDF_OVERFLOW (\S+)\.')
 
 
 @dataclass(frozen=True)
@@ -44,7 +46,7 @@ class ConversionOptions:
     toc: bool = True
     toc_depth: int = 3
     section_numbering: str = '1.1.'
-    lang: str = 'gl'
+    lang: str = ''                      # sen indicar: o dos metadatos, ou gl
     papersize: str = 'a4'
     highlight: str = 'auto'
     titlepage: bool = False
@@ -106,6 +108,17 @@ def _format_size(size: int) -> str:
     return f'{size / (1024 * 1024):.1f} MB'
 
 
+def _pandoc_errors(stderr: str, engine: str) -> list[str]:
+    """O que lle interesa a quen escribe do stderr dunha conversión fallida."""
+    # error('attach.lua: ...') nun filtro noso: abonda coa mensaxe
+    own = re.search(r'^.*\.lua:\d+: [\w-]+\.lua: (.+)$', stderr, re.M)
+    if own:
+        return [own.group(1)]
+    if engine == 'lualatex':
+        return _extract_latex_errors(stderr)[:25]
+    return stderr.strip().splitlines()[:15]
+
+
 def _extract_latex_errors(stderr: str) -> list[str]:
     """
     Extrae as mensaxes de erro relevantes do stderr de LuaLaTeX.
@@ -128,7 +141,7 @@ def _pandoc_warnings(stderr: str) -> list[str]:
     """Avisos [WARNING] de Pandoc, sen repetir e na orde en que aparecen."""
     warnings: list[str] = []
     for line in stderr.splitlines():
-        if line.startswith('[WARNING]'):
+        if line.startswith('[WARNING]') and not OVERFLOW_MARK.search(line):
             text = line.removeprefix('[WARNING]').strip()
             # Os dos nosos filtros traen diante a liña do guión de Lua
             text = re.sub(r'^Scripting warning at \S+ line \d+ column \d+:\s*', '', text)
@@ -145,6 +158,21 @@ def _report_warnings(stderr: str) -> None:
         print(f'    ⚠  Pandoc: {warning}', file=sys.stderr)
     if len(warnings) > 10:
         print(f'    ⚠  Pandoc: {len(warnings) - 10} avisos máis', file=sys.stderr)
+
+
+def _check_overflow(stderr: str, strict: bool) -> None:
+    """Avisa das páxinas do PDF nas que se perde contido fóra do papel."""
+    pages = list(dict.fromkeys(OVERFLOW_MARK.findall(stderr)))
+    if not pages:
+        return
+    where = f'na páxina {pages[0]}'
+    if len(pages) > 1:
+        where = f'nas páxinas {", ".join(pages[:-1])} e {pages[-1]}'
+    print(f'    ⚠  PDF: {where} hai contido que sae do papel: algo que non se '
+          f'pode partir (unha fila de táboa, un grupo de columnas, unha '
+          f'fórmula…) non cabe.', file=sys.stderr)
+    if strict:
+        raise ConversionError('--strict: hai contido que sae do papel')
 
 
 def _report_diagrams(stats: DiagramStats) -> None:
@@ -181,18 +209,6 @@ def _print_debug(cmd: list[str], source: Path) -> None:
 
 
 # ── Pasos da conversión ───────────────────────────────────────
-
-def _read_source(path: Path) -> str:
-    try:
-        # utf-8-sig le igual un ficheiro con BOM ou sen el, e elimina a marca
-        return path.read_text(encoding='utf-8-sig')
-    except UnicodeDecodeError as error:
-        raise ConversionError(
-            f'{path.name} non está en UTF-8 (byte {error.start}); '
-            f'gárdao con esa codificación') from error
-    except OSError as error:
-        raise ConversionError(f'non se pode ler {path}: {error.strerror}') from error
-
 
 def _check_structure(text: str, name: str, strict: bool) -> None:
     issues = lint_md(text)
@@ -235,8 +251,9 @@ def _run_pandoc(cmd: list[str], source: Path, work_dir: Path,
         raise ConversionError(f'non se pode executar Pandoc: {error}') from error
     stderr = result.stderr or ''
     if result.returncode:
-        lines = (_extract_latex_errors(stderr)[:25] if options.engine == 'lualatex'
-                 else stderr.strip().splitlines()[:15])
+        # Sen mensaxes, por exemplo, se o sistema o matou por falta de memoria
+        lines = (_pandoc_errors(stderr, options.engine)
+                 or [f'rematou co código {result.returncode}'])
         raise ConversionError('\n'.join(
             [f'Pandoc non puido converter {source.name}:', *lines]))
     return stderr
@@ -288,13 +305,17 @@ def convert_one(input_path: Path, output_path: Path, template: Path | None,
         # apuntaría a outro sitio.
         _convert(Path(input_path).absolute(), Path(output_path).absolute(),
                  template and Path(template).absolute(), options)
+        return True
     except (ConversionError, MissingAssetError) as error:
-        first, *rest = str(error).splitlines()
-        print(f'  ✗ ERRO: {first}', file=sys.stderr)
-        for line in rest:
-            print(f'    {line}', file=sys.stderr)
-        return False
-    return True
+        message = str(error)
+    except OSError as error:            # sen permiso, disco cheo…
+        message = (f'{error.strerror}: {error.filename}' if error.filename
+                   else str(error))
+    first, *rest = message.splitlines()
+    print(f'  ✗ ERRO: {first}', file=sys.stderr)
+    for line in rest:
+        print(f'    {line}', file=sys.stderr)
+    return False
 
 
 def _convert(source: Path, output: Path, template: Path | None,
@@ -307,16 +328,20 @@ def _convert(source: Path, output: Path, template: Path | None,
                        + (' 🖨 impresión' if options.print_mode else ''))
     print(f'  📄 {source.name} → {output.name}  [{", ".join(details)}]')
 
-    text = _read_source(source)
-    _check_structure(text, source.name, options.strict)
-
     meta: dict[str, str] = {}
-    meta_file: Path | None = None
-    if not options.no_metadata:
-        meta, meta_file = load_metadata(source, text)
-        if meta_file:
-            print(f'    📋 Metadatos: {meta_file.name}')
-        options = _apply_metadata(options, meta)
+    diagram_defaults: dict[str, dict] = {}
+    try:
+        text = read_text(source)
+        _check_structure(text, source.name, options.strict)
+        if not options.no_metadata:
+            meta, meta_file = load_metadata(source, text)
+            if meta_file:
+                print(f'    📋 Metadatos: {meta_file.name}')
+            diagram_defaults = load_diagram_defaults(text, meta_file)
+    except ValueError as error:
+        raise ConversionError(str(error)) from error
+    options = _apply_metadata(options, meta)
+    options = replace(options, lang=options.lang or meta.get('lang') or 'gl')
 
     processed = preprocess_md(text, engine, callouts=options.callouts)
     _check_title(processed, source.name, meta, options)
@@ -324,12 +349,8 @@ def _convert(source: Path, output: Path, template: Path | None,
     with tempfile.TemporaryDirectory(prefix='md2pdf-', ignore_cleanup_errors=True) as directory:
         # A ruta real: as curtas de Windows (USUARI~1) dan problemas a LaTeX
         work_dir = Path(directory).resolve()
-        try:
-            defaults = {} if options.no_metadata else load_diagram_defaults(text, meta_file)
-        except ValueError as error:
-            raise ConversionError(str(error)) from error
         processed, stats = process_diagrams(
-            processed, engine, defaults=defaults, source_dir=source.parent,
+            processed, engine, defaults=diagram_defaults, source_dir=source.parent,
             work_dir=work_dir, workers=options.diagram_workers)
         _report_diagrams(stats)
         diagram_failed = any(stats.errors.values())
@@ -389,7 +410,9 @@ def _build(processed: str, source: Path, work_dir: Path, template: Path | None,
     })
     if options.debug:
         _print_debug(cmd, source)
-    _report_warnings(_run_with_stable_toc(cmd, source, work_dir, options))
+    stderr = _run_with_stable_toc(cmd, source, work_dir, options)
+    _report_warnings(stderr)
+    _check_overflow(stderr, options.strict)
     return result
 
 

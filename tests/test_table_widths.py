@@ -325,6 +325,27 @@ body-font: serif
         self.assertAlmostEqual(sum(widths), 1, places=3)
         self.assertGreaterEqual(min(widths) * (LINE_PT - 60), len('SYSTEM') * 7.12)
 
+    def test_columns_of_text_are_not_left_with_a_syllable_per_line(self):
+        text = ('Comprender o encapsulamento e aplicalo en clases propias con atributos '
+                'privados e métodos públicos ben documentados en cada entrega do curso')
+        latex = self.render_latex(
+            '| Programación | Avaliación | Documentación | Obxectivos | Encapsulamento '
+            '| Participación | Desenvolvemento |\n' + '|---' * 7 + '|\n'
+            f'| 1 | 2 | 3 | {text} | 5 | 6 | 7 |\n')
+        widths = [float(w) for w in re.findall(r'\\real\{([0-9.]+)\}', latex)]
+        self.assertEqual(max(widths), widths[3])
+        self.assertAlmostEqual(sum(widths), 1, places=3)
+
+    def test_only_data_longer_than_a_name_splits_anywhere(self):
+        split = r'9\discretionary{}{}{}a\discretionary{}{}{}9'
+        for template in ('Un hash `{}` no texto.\n', '| A | B |\n|---|---|\n| `{}` | x |\n'):
+            self.assertIn(split, self.render_latex(template.format('9a' * 32)))     # SHA-256
+            self.assertNotIn(split, self.render_latex(template.format('9a' * 20)))  # SHA-1
+        name = r'Illuminate\Http\Client\StrayRequestException'
+        self.assertIn(r'Client\textbackslash{}\discretionary{}{}{}StrayRequestException',
+                      self.render_latex(f'Lanza `{name}` se falla.\n'))
+        self.assertNotIn(r'\discretionary', self.render_latex('A clase `App\\Shop\\Product`.\n'))
+
     def test_indivisible_code_warns_instead_of_inventing_characters(self):
         result = subprocess.run(
             ['pandoc', '-f', 'markdown', '-t', 'latex',

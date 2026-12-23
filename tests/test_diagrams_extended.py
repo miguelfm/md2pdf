@@ -120,7 +120,8 @@ class ExtendedTests(unittest.TestCase):
                 '- ```{.dot caption="Pé"}\n  graph { b }\n  ```\n')
         out, stats = process_diagrams(text, 'html')
         self.assertEqual(stats.new, {'graphviz': 2})
-        self.assertEqual([content for _, content in self.calls], ['graph { a }', 'graph { b }'])
+        self.assertCountEqual([content for _, content in self.calls],
+                              ['graph { a }', 'graph { b }'])
         self.assertRegex(out, r'\n   !\[\]\(<[^>]+>\)\{[^}]+\}\n\n+   Segue\.')
         self.assertRegex(out, r'\n- !\[Pé\]\(<')
 

@@ -1,5 +1,6 @@
 """engines/html.py — Comando Pandoc para saída HTML5 autocontida."""
 
+from html import escape
 from pathlib import Path
 
 from ..assets import require_asset
@@ -69,4 +70,8 @@ def build_html_cmd(
         **{key: meta.get(key) for key in
            ('title', 'author', 'keywords', 'subject', 'activity')},
     })
+    # Van dentro de atributos, onde Pandoc non escapa as comiñas
+    for key in ('keywords', 'subject'):
+        if meta.get(key):
+            cmd += ['-V', f'{key}-meta={escape(meta[key])}']
     return cmd

@@ -19,6 +19,19 @@ local BODY_MBOX_LEN = 20
 -- `$monitor->withdraw(2)` ou `System.out.println(codes)`.
 local BODY_TOKEN_LEN = 40
 local BREAK_CLASS = "[,%s/%.:=%?%-_%(;]"
+-- Unha secuencia máis longa ca iso sen ningún punto de corte xa non é un nome,
+-- senón datos: un token, unha clave, un SHA-256. Pártese por calquera letra;
+-- se non, sairía da cela ou mesmo do papel. Un nome de PHP con espazo de nomes,
+-- `Illuminate\Http\Client\StrayRequestException`, só despois das barras.
+local LONG_RUN = BREAK_CLASS:gsub("^%[", "[^") .. "+"
+local function split_data(text, mark)
+  return (text:gsub(LONG_RUN, function(run)
+    if (utf8.len(run) or 0) <= BODY_TOKEN_LEN then return nil end
+    local name, namespaces = run:gsub("(%w\\)(%u)", "%1" .. mark .. "%2")
+    if namespaces > 0 then return name end
+    return (run:gsub(utf8.charpattern, "%0" .. mark):sub(1, -#mark - 1))
+  end))
+end
 -- Táboas que caben sen partir liñas: se o ancho natural de todas as columnas
 -- (a liña máis longa de cada unha) suma como moito NATURAL_MAX_TOTAL da liña,
 -- non se fixan anchos e Pandoc usa columnas l/c/r co seu ancho natural,
@@ -138,14 +151,17 @@ end
 -- A mesma segmentación úsase para medir e renderizar o código das táboas.
 -- Os operadores dobres e :// mantéñense xuntos; non se engaden guións visibles.
 local WRAP_ATTR = "md2pdf-table-wrap"
+local DATA_MARK = "\8"
 local function code_segments(text, underscores)
   local chars, parts, cur = {}, {}, ""
-  for _, c in utf8.codes(text) do table.insert(chars, utf8.char(c)) end
+  for _, c in utf8.codes(split_data(text, DATA_MARK)) do
+    table.insert(chars, utf8.char(c))
+  end
   local i = 1
   while i <= #chars do
     local c = chars[i]
-    cur = cur .. c
-    local cut = c:match("[,%s/\\%.:=%?%-%(;]") ~= nil
+    if c ~= DATA_MARK then cur = cur .. c end
+    local cut = c == DATA_MARK or c:match("[,%s/\\%.:=%?%-%(;]") ~= nil
       or (underscores and c == "_")
     if c == ":" and chars[i + 1] == "/" and chars[i + 2] == "/" then
       cur = cur .. "//"
@@ -155,7 +171,7 @@ local function code_segments(text, underscores)
       i = i + 1
       cut = true
     end
-    if cut then table.insert(parts, cur); cur = "" end
+    if cut and cur ~= "" then table.insert(parts, cur); cur = "" end
     i = i + 1
   end
   if cur ~= "" then table.insert(parts, cur) end
@@ -513,6 +529,30 @@ local function repartir_sen_sitio(widths, floor)
     widths[i] = fixed[i] and floor[i] or (1 - used) * weight[i] / rest
   end
 end
+-- Ese reparto non mira canto texto hai: unha columna de parágrafos podía quedar
+-- nunha sílaba por liña. Se con el a táboa sae máis de MAX_GROWTH veces máis
+-- alta do que podería, achégase, só o preciso, ao reparto proporcional ao texto.
+local MAX_GROWTH = 1.25
+local MIXES = 10
+local function limitar_altura(widths, rows, avail)
+  local natural, total = natural_widths(rows, #widths), 0
+  for _, width in ipairs(natural) do total = total + width end
+  local mixes, heights, lowest = {}, {}, math.huge
+  for k = 0, MIXES do
+    mixes[k] = {}
+    for i, width in ipairs(widths) do
+      mixes[k][i] = width + (natural[i] / total - width) * k / MIXES
+    end
+    heights[k] = table_height(rows, mixes[k], avail)
+    lowest = math.min(lowest, heights[k])
+  end
+  for k = 0, MIXES do
+    if heights[k] <= MAX_GROWTH * lowest then
+      for i = 1, #widths do widths[i] = mixes[k][i] end
+      return
+    end
+  end
+end
 -- Ensancha as columnas máis estreitas que a súa palabra máis longa (como o
 -- mínimo por cabeceira, só se non pasa do 60 %). O espazo que falta sae das
 -- outras columnas punto a punto: cada vez da que menos altura engade á
@@ -542,6 +582,7 @@ local function axustar_a_palabras(widths, min_widths, word_pts, rows)
   if deficit == 0 then return end
   if sum_floor > 1 then
     repartir_sen_sitio(widths, floor)
+    limitar_altura(widths, rows, avail)
     return
   end
   for i = 1, ncols do
@@ -738,7 +779,8 @@ local function code_to_latex(el, mbox)
   -- Se hai espazos onde partir, o acceso a un membro tampouco se parte:
   -- `char letter = id.charAt(8);` non deixa `id.` ao final da liña.
   local members = text:match("%s") ~= nil
-  local esc = add_op_breaks(escape(text), members)
+  local marked = split_data(text, DATA_MARK)
+  local esc = add_op_breaks(escape(marked), members)
   -- Os puntos suspensivos, `in_array(...)`, non se parten nunca.
   esc = esc:gsub("%.%.%.", "\5")
   if members then
@@ -762,7 +804,7 @@ local function code_to_latex(el, mbox)
     esc = esc:gsub("\2", "::"):gsub("\3", "->"):gsub("\4", ".")
       :gsub("\6", " " .. TOKEN_BREAK .. "{}"):gsub("\7", "~")
   end
-  esc = esc:gsub("\5", "...")
+  esc = esc:gsub("\5", "..."):gsub(DATA_MARK, "\\discretionary{}{}{}")
   local brk = (members and not is_glued(el)) and TOKEN_BREAK or ""
   return pandoc.RawInline("latex", "\\leavevmode\\strut" .. brk .. "\\texttt{" .. esc .. "}")
 end

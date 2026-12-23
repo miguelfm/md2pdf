@@ -17,7 +17,11 @@
 -- Se a reserva non cabe, o salto vai antes do parágrafo. As táboas trátaas
 -- small-table.lua coa mesma regra, porque xa calcula a súa altura. Unha figura
 -- non se parte: abonda con prohibir o salto entre ela e o parágrafo, e TeX, que
--- sabe canto mide, busca un punto anterior.
+-- sabe canto mide, busca un punto anterior. Ese punto pode estar no parágrafo,
+-- con dúas liñas polo menos a cada lado: nunha páxina que non enche, TeX non ten
+-- en conta as penalizacións normais das liñas soltas. O parágrafo leva consigo tres
+-- liñas como moito, e unha imaxe sen pé tan alta coma a páxina encolle esas
+-- liñas; nas figuras, o preámbulo xa reserva sitio para elas e para o pé.
 --
 -- Se o parágrafo vai despois dunha ou máis cabeceiras, a reserva vai antes da
 -- primeira, como en small-table.lua: entre a cabeceira e o parágrafo,
@@ -29,8 +33,11 @@ local CHARS_PER_LINE = 85      -- texto do corpo en A4, con marxe
 local CODE_CHARS_PER_LINE = 66 -- código en A4: Source Code Pro de 10,8 pt
 local CODE_PADDING = 2         -- marco e separación do bloque de código
 local MIN_CODE_LINES = 4       -- comezo dun bloque que pode partirse
+local PAGE_CODE_LINES = 57     -- con máis, nin en compacto cabe nunha páxina
 local LIST_GAP = 1             -- separación antes da lista
 local MAX_ITEM_LINES = 4
+local WITH_FIGURE = '{\\clubpenalty10000\\widowpenalty10000\\par}\\nopagebreak'
+local SHORTER_IMAGE = '{\\addtolength{\\textheight}{-4\\baselineskip}'
 local LINES_PER_EXTRA_HEADER = 3
 -- O rótulo de actividade que md2pdf pon antes da primeira cabeceira de nivel
 -- 2 vai nun bloque en bruto con esta marca e ocupa unhas seis liñas base.
@@ -112,7 +119,7 @@ local function next_lines(block)
       source = source + 1
       lines = lines + wrapped_lines(line)
     end
-    if keep_lines <= 0 or source > keep_lines then
+    if keep_lines <= 0 or source > keep_lines or lines > PAGE_CODE_LINES then
       lines = math.min(lines, MIN_CODE_LINES)
     end
     return lines + CODE_PADDING
@@ -127,14 +134,24 @@ local function next_lines(block)
   return nil
 end
 
--- Unha figura, ou unha imaxe soa; os diagramas sen pé van entre dous bloques
--- en bruto que os centran.
-local function is_figure(block, following)
+-- Se tras a posición i vai unha figura ou unha imaxe soa, prepáraa para levar o
+-- parágrafo de entrada na mesma páxina e devolve true. Os diagramas sen pé van
+-- entre dous bloques en bruto que os centran, e unha imaxe con identificador,
+-- nun Span tras \leavevmode (figure-captions.lua).
+local function join_figure(list, i)
+  local block = list[i + 1]
   if block.t == 'RawBlock' and block.text:match('^\\begingroup\\centering') then
-    block = following
+    block = list[i + 2]
   end
-  return block and (block.t == 'Figure' or block.t == 'Para'
-    and #block.content == 1 and block.content[1].t == 'Image')
+  if not block or block.t == 'Figure' then return block ~= nil end
+  local content = block.t == 'Para' and block.content or {}
+  if #content == 2 and content[1].t == 'RawInline' and content[2].t == 'Span' then
+    content = content[2].content
+  end
+  if #content ~= 1 or content[1].t ~= 'Image' then return false end
+  block.content:insert(1, pandoc.RawInline('latex', SHORTER_IMAGE))
+  block.content:insert(pandoc.RawInline('latex', '}'))
+  return true
 end
 
 local function insert_needspace(out, needed)
@@ -171,10 +188,10 @@ local function blocks(list)
                                          CHARS_PER_LINE) + lines)
       end
     end
-    out:insert(block)
-    if nxt and is_lead_in(block) and is_figure(nxt, list[i + 2]) then
-      out:insert(pandoc.RawBlock('latex', '\\nopagebreak'))
+    if nxt and is_lead_in(block) and join_figure(list, i) then
+      block.content:insert(pandoc.RawInline('latex', WITH_FIGURE))
     end
+    out:insert(block)
   end
   return out
 end

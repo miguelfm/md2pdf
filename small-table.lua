@@ -1,13 +1,15 @@
 -- small-table.lua
 -- Xestión avanzada da paxinación de táboas:
 --   1. Táboas pequenas (≤ THRESHOLD filas): convértense a tabular + \Needspace
---      para garantir que son indivisibles e nunca rompen entre páxinas.
---   2. Táboas grandes (> THRESHOLD filas ou con pé): mantéñense como longtable,
---      agás dentro dunha columna de columns.lua, onde van sempre en tabular
---      con dúas melloras esenciais para a lectura:
+--      para garantir que son indivisibles e nunca rompen entre páxinas. Tamén
+--      as dunha columna de columns.lua, teñan as filas que teñan.
+--   2. Táboas grandes (> THRESHOLD filas, con pé, ou que non caben nunha
+--      páxina): mantéñense como longtable, con dúas melloras esenciais para a
+--      lectura:
 --      - Estratexia A (evitar orfas e viúvas): as primeiras 4 filas e a
 --        penúltima fila protéxense con \\* para impedir cortes prematuros
---        (1-3 filas) na primeira páxina ou deixar 1 soa fila na última.
+--        (1-3 filas) na primeira páxina ou deixar 1 soa fila na última. Se son
+--        tan altas que non caben nunha páxina, protéxense menos.
 --      - Estratexia B (cabeceira repetida sutil): se a táboa continúa
 --        na seguinte páxina, a cabeceira de columnas repítese de maneira
 --        sutil (cursiva, peso normal e tonalidade suave de cor), sen engadir
@@ -24,33 +26,24 @@
 --   se converten a tabular + \Needspace. O resto mantense como longtable
 --   e parte naturalmente entre páxinas sen problemas.
 --
--- THRESHOLD conservador (6):
---   Unha páxina A4 con fonte 11pt ten ~45 liñas útiles.
---   Con celas dunha soa liña, 6 filas + cabeceira = ~7 liñas (~16% páxina).
---   Celas con texto longo poden dobrar ou triplicar a altura real,
---   así que 6 filas é un límite seguro para garantir que a táboa cabe.
---   Táboas de 7+ filas quedan como longtable e parten se é necesario.
+-- Nada do que se declara indivisible pode pasar dunha páxina: LaTeX non o
+-- partiría, e o que sobrase quedaría fóra do papel. Por iso, ademais das filas,
+-- mírase a altura estimada (MAX_BLOCK_LINES): unha rúbrica de cinco filas con
+-- parágrafos nas celas xa non cabe.
 --
 -- O zebra striping xestiónao \AtBeginEnvironment{tabular/longtable}
 -- da preamble (non este filtro).
 
 local THRESHOLD = 6
 local MIN_FIRST_ROWS = 4
+-- Altura máxima dun bloque indivisible, en liñas do corpo. Unha páxina ten 40;
+-- o resto é marxe para o erro da estimación.
+local MAX_BLOCK_LINES = 32
 
-local doc_lang = 'gl'
-
-local function read_meta(meta)
-  if meta.lang then
-    doc_lang = pandoc.utils.stringify(meta.lang):lower()
-  end
-end
-
-local function count_body_rows(tbl)
-  local n = 0
-  for _, body in ipairs(tbl.bodies) do
-    n = n + #body.body
-  end
-  return n
+local function body_rows(tbl)
+  local rows = pandoc.List({})
+  for _, body in ipairs(tbl.bodies) do rows:extend(body.body) end
+  return rows
 end
 
 local function make_subtle_head(head_str)
@@ -86,8 +79,8 @@ local function make_subtle_head(head_str)
   return table.concat(out, '\n')
 end
 
-local function enhance_longtable(latex, num_cols, total_rows, lang)
-
+-- `protected`: filas do comezo que levan \\*; `penult`: a penúltima, se tamén.
+local function enhance_longtable(latex, protected, penult)
   local b_start, b_end = latex:find('\\begin{longtable}')
   if not b_start then return latex end
 
@@ -142,16 +135,17 @@ local function enhance_longtable(latex, num_cols, total_rows, lang)
     body_part = after_endhead:sub(endlastfoot_end + 1)
   end
 
-  local min_first = math.min(MIN_FIRST_ROWS, math.max(1, (total_rows or 4) - 2))
-  local penult = (total_rows and total_rows >= 6) and (total_rows - 1) or nil
   local row_idx = 0
   local lines = {}
+  local minipages = 0       -- os \\\\ de dentro dunha cela non pechan a fila
 
   for line in (body_part .. '\n'):gmatch('([^\n]*)\n') do
     local l = line
-    if l:match('\\\\%s*$') and not l:match('\\\\%*%s*$') then
+    minipages = minipages + select(2, l:gsub('\\begin{minipage}', ''))
+      - select(2, l:gsub('\\end{minipage}', ''))
+    if minipages == 0 and l:match('\\\\%s*$') and not l:match('\\\\%*%s*$') then
       row_idx = row_idx + 1
-      if row_idx <= min_first or (penult and row_idx == penult) then
+      if row_idx <= protected or row_idx == penult then
         l = l:gsub('\\\\(%s*)$', '\\\\*%1')
       end
     end
@@ -162,7 +156,7 @@ local function enhance_longtable(latex, num_cols, total_rows, lang)
   return before_head .. new_head .. foot_part .. enhanced_body
 end
 
-local function longtable_to_tabular(latex, needed_lines, include_needspace, caption)
+local function longtable_to_tabular(latex, reserve, caption)
   local state   = 'start'
   local head    = {}
   local foot    = {}
@@ -206,8 +200,8 @@ local function longtable_to_tabular(latex, needed_lines, include_needspace, capt
   if not colspec then return nil end
 
   local out = {}
-  if include_needspace then
-    table.insert(out, string.format('\\Needspace{%d\\baselineskip}', needed_lines))
+  if reserve then
+    table.insert(out, string.format('\\Needspace{%d\\baselineskip}', reserve))
   end
   if caption then table.insert(out, caption) end
   table.insert(out, string.format('\\noindent\\begin{tabular}{%s}', colspec))
@@ -244,21 +238,6 @@ local function has_caption(tbl)
   return tbl.caption and tbl.caption.long and #tbl.caption.long > 0
 end
 
-local function is_small_convertible_table(tbl)
-  local in_column = tbl.attributes[COLUMN_MARK] ~= nil
-  -- Táboas con pé: quedan como longtable. \caption e \label só funcionan
-  -- alí; dentro dun tabular fóra de float, \caption dá «\caption outside
-  -- float». Ademais, figure-captions.lua (que corre despois) necesita ver a
-  -- táboa como Table para extraer o {#tbl:…} do pé. Nunha columna, o pé
-  -- vai con \captionof e o identificador que xa lle deu Pandoc.
-  if has_caption(tbl) and not in_column then
-    return false
-  end
-
-  local nrows = count_body_rows(tbl)
-  return in_column or nrows <= THRESHOLD, nrows
-end
-
 local function column_caption(tbl)
   if not has_caption(tbl) then return nil, tbl end
   local text = pandoc.write(pandoc.Pandoc(tbl.caption.long), 'latex')
@@ -270,7 +249,7 @@ local function column_caption(tbl)
   -- Sen pé nin identificador, Pandoc escribe a longtable sen \caption nin
   -- \endfirsthead, que longtable_to_tabular non sabería quitar.
   tbl = tbl:clone()
-  tbl.caption = pandoc.Caption()
+  tbl.caption = { long = {} }
   tbl.identifier = ''
   return caption, tbl
 end
@@ -336,27 +315,23 @@ end
 local function table_latex(tbl)
   local natural = true
   for _, spec in ipairs(tbl.colspecs) do natural = natural and not spec[2] end
-  return pandoc.write(pandoc.Pandoc({ natural and stack_cell_lines(tbl) or tbl }), 'latex')
+  if natural then tbl = stack_cell_lines(tbl:clone()) end
+  return pandoc.write(pandoc.Pandoc({ tbl }), 'latex')
 end
 
-local function convert_small_table(tbl, needed_lines, include_needspace)
+-- `reserve`: liñas que reserva a propia táboa, se non vai detrás dun título ou
+-- dun parágrafo que as reserve por ela.
+local function convert_small_table(tbl, reserve)
   local caption = nil
   if tbl.attributes[COLUMN_MARK] then
     caption, tbl = column_caption(tbl)
     tbl.attributes[COLUMN_MARK] = nil
   end
-  local latex = table_latex(tbl)
-  local result = longtable_to_tabular(latex, needed_lines, include_needspace, caption)
-  if not result then return nil end
-  return pandoc.RawBlock('latex', result)
+  local result = longtable_to_tabular(table_latex(tbl), reserve, caption)
+  return result and pandoc.RawBlock('latex', result)
 end
 
--- Altura estimada do primeiro bloque indivisible dunha longtable, para
--- reservala antes dun título que a precede. Sen esa reserva, o título queda só
--- ao final da páxina: \longtable desactiva \if@nobreak, \LT@start deixa un
--- \penalty\z@ despois do título, e se a cabeceira e as filas protexidas con
--- \\* non caben, LaTeX corta entre o título e a táboa.
---
+-- ── Altura estimada ───────────────────────────────────────────
 -- As medidas son as do modelo por defecto (A4, marxes de 22 mm, corpo de
 -- 13 pt e táboas en \small con arraystretch 1.5), en \baselineskip do corpo
 -- (18,8 pt): unha fila dunha liña ocupa 25,7 pt e cada liña máis, 17,1 pt.
@@ -392,7 +367,8 @@ end
 
 -- Ancho en pt de cada palabra da cela: o texto a CHAR_WIDTH_PT por carácter
 -- e o código, que auto-table-widths converte en \texttt, a CODE_CHAR_WIDTH_PT.
--- Un salto de liña explícito vai como false.
+-- Un salto de liña vai como false, tamén o de cada parágrafo, elemento de lista
+-- ou liña de código dunha táboa de grella.
 local function cell_words(cell)
   local words = {}
   local function add(text, char_width)
@@ -400,7 +376,19 @@ local function cell_words(cell)
       table.insert(words, (utf8.len(word) or #word) * char_width)
     end
   end
+  local function new_line()
+    if #words > 0 then table.insert(words, false) end
+  end
   cell.contents:walk({
+    traverse = 'topdown',
+    Plain = new_line,
+    Para = new_line,
+    CodeBlock = function(code)
+      for line in (code.text .. '\n'):gmatch('(.-)\n') do
+        new_line()
+        add(line, CODE_CHAR_WIDTH_PT)
+      end
+    end,
     Str = function(str) add(str.text, CHAR_WIDTH_PT) end,
     LineBreak = function() table.insert(words, false) end,
     Code = function(code) add(code.text, CODE_CHAR_WIDTH_PT) end,
@@ -443,13 +431,18 @@ local function cell_lines(cell, width, ncols)
   return lines
 end
 
-local function row_lines(row, colspecs)
+-- Liñas de máis dunha fila: as da cela máis alta, sen contar a primeira.
+local function extra_lines(row, colspecs)
   local k = 1
   for j, cell in ipairs(row.cells) do
     local spec = colspecs[j]
     k = math.max(k, cell_lines(cell, spec and spec[2], #colspecs))
   end
-  return ROW_LINES + EXTRA_LINE * (k - 1)
+  return k - 1
+end
+
+local function row_lines(row, colspecs)
+  return ROW_LINES + EXTRA_LINE * extra_lines(row, colspecs)
 end
 
 -- Reserva dunha táboa pequena: unha liña por fila e cinco para a cabeceira e
@@ -457,45 +450,49 @@ end
 -- esas liñas, unha táboa de filas con dúas liñas non cabía na reserva: o
 -- título ou o parágrafo que a presenta quedaba ao pé da páxina, e o tabular,
 -- indivisíbel, pasaba enteiro á seguinte.
-local function small_table_lines(tbl, nrows)
-  local extra = 0
-  local function add(row)
-    local k = 1
-    for j, cell in ipairs(row.cells) do
-      local spec = tbl.colspecs[j]
-      k = math.max(k, cell_lines(cell, spec and spec[2], #tbl.colspecs))
-    end
-    extra = extra + EXTRA_LINE * (k - 1)
-  end
-  for _, row in ipairs(tbl.head.rows) do add(row) end
-  for _, body in ipairs(tbl.bodies) do
-    for _, row in ipairs(body.body) do add(row) end
-  end
-  return nrows + 5 + math.ceil(extra)
+local function small_table_lines(tbl)
+  local rows, extra = body_rows(tbl), 0
+  for _, row in ipairs(tbl.head.rows) do extra = extra + extra_lines(row, tbl.colspecs) end
+  for _, row in ipairs(rows) do extra = extra + extra_lines(row, tbl.colspecs) end
+  return #rows + 5 + math.ceil(EXTRA_LINE * extra)
 end
 
-local function first_chunk_lines(tbl)
-  -- enhance_longtable protexe con \\* as primeiras min_first filas, así que o
-  -- primeiro corte posible vén despois da fila min_first + 1.
-  local total = count_body_rows(tbl)
-  local min_first = math.min(MIN_FIRST_ROWS, math.max(1, total - 2))
-  local chunk = math.min(total, min_first + 1)
-  local lines = HEADING_LINES
-  if tbl.caption and tbl.caption.long and #tbl.caption.long > 0 then
-    lines = lines + CAPTION_LINES
+-- O comezo indivisible dunha longtable: cantas filas levan \\* e cantas liñas
+-- ocupa ata o primeiro corte posible, que vén despois da fila seguinte á última
+-- protexida. Esas liñas resérvanse antes do título que preceda á táboa; se non,
+-- quedaría só ao final da páxina: \longtable desactiva \if@nobreak, \LT@start
+-- deixa un \penalty\z@ despois do título, e LaTeX corta entre os dous.
+-- Devolve tamén a penúltima fila, se se pode protexer.
+local function first_chunk(tbl)
+  local rows = body_rows(tbl)
+  local function height(i) return rows[i] and row_lines(rows[i], tbl.colspecs) or 0 end
+  local lines = HEADING_LINES + (has_caption(tbl) and CAPTION_LINES or 0) + height(1)
+  for _, row in ipairs(tbl.head.rows) do lines = lines + row_lines(row, tbl.colspecs) end
+
+  local wanted = math.min(MIN_FIRST_ROWS, math.max(1, #rows - 2))
+  local protected = 0
+  while protected < wanted and lines + height(protected + 2) <= MAX_BLOCK_LINES do
+    lines = lines + height(protected + 2)
+    protected = protected + 1
   end
-  for _, row in ipairs(tbl.head.rows) do
-    lines = lines + row_lines(row, tbl.colspecs)
+
+  local penult = nil
+  if #rows >= 6 then
+    -- Se segue ás protexidas, a táboa enteira é un só bloque
+    local block = protected + 1 >= #rows - 1 and lines or height(#rows - 1)
+    if block + height(#rows) <= MAX_BLOCK_LINES then penult = #rows - 1 end
   end
-  local n = 0
-  for _, body in ipairs(tbl.bodies) do
-    for _, row in ipairs(body.body) do
-      if n >= chunk then break end
-      lines = lines + row_lines(row, tbl.colspecs)
-      n = n + 1
-    end
-  end
-  return math.ceil(lines)
+  return protected, math.ceil(lines), penult
+end
+
+local function is_small(tbl)
+  -- Nunha columna, que é unha minipage, a táboa non pode partir
+  if tbl.attributes[COLUMN_MARK] then return true end
+  -- Táboas con pé: quedan como longtable. \caption e \label só funcionan
+  -- alí; dentro dun tabular fóra de float, \caption dá «\caption outside
+  -- float». Nunha columna, o pé vai con \captionof.
+  return not has_caption(tbl) and #body_rows(tbl) <= THRESHOLD
+    and small_table_lines(tbl) <= MAX_BLOCK_LINES
 end
 
 -- Parágrafo de entrada: remata en «:» e presenta a táboa seguinte. Como en
@@ -518,16 +515,6 @@ local function lead_in_lines(block)
   return math.max(1, math.ceil(chars / LEAD_IN_CHARS_PER_LINE))
 end
 
-local function convert_large_table(tbl)
-  if not FORMAT:match('latex') then return tbl end
-  local latex = table_latex(tbl)
-  local num_cols = #tbl.colspecs
-  if num_cols == 0 then num_cols = 1 end
-  local nrows = count_body_rows(tbl)
-  local enhanced = enhance_longtable(latex, num_cols, nrows, doc_lang)
-  return pandoc.RawBlock('latex', enhanced)
-end
-
 -- Trátase a secuencia de bloques, non cada Table illadamente, porque unha táboa
 -- pequena situada xusto despois dunha cabeceira debe reservar espazo ANTES da
 -- cabeceira. Se a reserva se introduce entre ambos, pode ocorrer isto:
@@ -542,7 +529,7 @@ end
 -- anterior.
 --
 -- Se a táboa é grande, segue como longtable, e a reserva antes do Header cobre
--- só o primeiro bloque indivisible (first_chunk_lines). Esta reserva vai antes
+-- só o primeiro bloque indivisible (first_chunk). Esta reserva vai antes
 -- do título, non entre o título e a táboa, que é onde se desincronizaría a
 -- longtable.
 local function is_centering_prefix(block)
@@ -590,162 +577,62 @@ local function insert_needspace(out, needed)
     string.format('\\Needspace{%d\\baselineskip}', needed)))
 end
 
-function Blocks(blocks)
-  local out = pandoc.List:new()
-  local i = 1
-
-  while i <= #blocks do
-    local current = blocks[i]
-    local next_block = blocks[i + 1]
-
-    -- Caso directo: Header + Table.
-    if current.t == 'Header' and next_block and next_block.t == 'Table' then
-      local convertible, nrows = is_small_convertible_table(next_block)
-      if convertible then
-        local needed = small_table_lines(next_block, nrows)
-        local converted = convert_small_table(next_block, needed, false)
-        if converted then
-          if current.level > 1 then insert_needspace(out, needed) end
-          out:insert(current)
-          out:insert(converted)
-          i = i + 2
-          goto continue
-        end
-      elseif FORMAT:match('latex') then
-        if current.level > 1 then
-          insert_needspace(out, first_chunk_lines(next_block))
-        end
-        out:insert(current)
-        out:insert(convert_large_table(next_block))
-        i = i + 2
-        goto continue
-      end
-    end
-
-    -- auto-table-widths.lua envolve as táboas de ancho natural en
-    --   \\begingroup...  Table  \\endgroup
-    -- polo que Header e Table deixan de ser adxacentes cando este filtro corre.
-    -- Trátase ese envoltorio como transparente para a decisión de paxinación.
-    if current.t == 'Header'
-       and is_centering_prefix(next_block)
-       and blocks[i + 2] and blocks[i + 2].t == 'Table'
-       and is_group_suffix(blocks[i + 3]) then
-      local tbl = blocks[i + 2]
-      local convertible, nrows = is_small_convertible_table(tbl)
-      if convertible then
-        local needed = small_table_lines(tbl, nrows)
-        local converted = convert_small_table(tbl, needed, false)
-        if converted then
-          if current.level > 1 then insert_needspace(out, needed) end
-          out:insert(current)
-          out:insert(next_block)
-          out:insert(converted)
-          out:insert(blocks[i + 3])
-          i = i + 4
-          goto continue
-        end
-      elseif FORMAT:match('latex') then
-        if current.level > 1 then
-          insert_needspace(out, first_chunk_lines(tbl))
-        end
-        out:insert(current)
-        out:insert(next_block)
-        out:insert(convert_large_table(tbl))
-        out:insert(blocks[i + 3])
-        i = i + 4
-        goto continue
-      end
-    end
-
-    -- Parágrafo de entrada + Table, coa táboa directa ou envolvida polo
-    -- centrado de auto-table-widths.lua. A reserva vai antes do parágrafo
-    -- (e das cabeceiras que o precedan), non entre o parágrafo e a táboa:
-    -- alí deixaría o corte que se quere evitar e desincronizaría a longtable.
-    if FORMAT:match('latex') and is_lead_in(current) and next_block then
-      local wrapped = is_centering_prefix(next_block)
-        and blocks[i + 2] and blocks[i + 2].t == 'Table'
-        and is_group_suffix(blocks[i + 3])
-      local tbl = next_block.t == 'Table' and next_block
-        or (wrapped and blocks[i + 2]) or nil
-      if tbl then
-        local para = lead_in_lines(current)
-        local convertible, nrows = is_small_convertible_table(tbl)
-        local converted, needed
-        if convertible then
-          local lines = small_table_lines(tbl, nrows)
-          converted = convert_small_table(tbl, lines, false)
-          needed = lines + para
-        else
-          converted = convert_large_table(tbl)
-          -- HEADING_LINES estima a cabeceira; dun parágrafo quedan dúas liñas
-          -- de separación antes da táboa.
-          needed = first_chunk_lines(tbl) - HEADING_LINES + LEAD_IN_GAP + para
-        end
-        if converted then
-          insert_needspace(out, needed)
-          out:insert(current)
-          if wrapped then
-            out:insert(next_block)
-            out:insert(converted)
-            out:insert(blocks[i + 3])
-            i = i + 4
-          else
-            out:insert(converted)
-            i = i + 2
-          end
-          goto continue
-        end
-      end
-    end
-
-    if current.t == 'Table' then
-      local convertible, nrows = is_small_convertible_table(current)
-      if convertible then
-        -- Sen cabeceira nin parágrafo de entrada que protexer, o tabular
-        -- salta enteiro se non cabe: a reserva non suma as filas que parten,
-        -- porque só adiantaría o salto e deixaría a páxina medio baleira.
-        local needed = nrows + 5
-        local converted = convert_small_table(current, needed, true)
-        if converted then
-          out:insert(converted)
-          i = i + 1
-          goto continue
-        end
-      else
-        local enhanced = convert_large_table(current)
-        out:insert(enhanced)
-        i = i + 1
-        goto continue
-      end
-    end
-
-    -- Táboas de ancho natural grandes / con caption envolvidas en begingroup...endgroup
-    if is_centering_prefix(current)
-       and next_block and next_block.t == 'Table'
-       and blocks[i + 2] and is_group_suffix(blocks[i + 2]) then
-      local tbl = next_block
-      local convertible, _ = is_small_convertible_table(tbl)
-      if not convertible then
-        local enhanced = convert_large_table(tbl)
-        out:insert(current)
-        out:insert(enhanced)
-        out:insert(blocks[i + 2])
-        i = i + 3
-        goto continue
-      end
-    end
-
-    out:insert(current)
-    i = i + 1
-
-    ::continue::
+-- A táboa que empeza en blocks[i] e os bloques que ocupa: tres se vai entre os
+-- dous que a centran (auto-table-widths.lua).
+local function table_at(blocks, i)
+  local first, second = blocks[i], blocks[i + 1]
+  if first and first.t == 'Table' then return first, 1 end
+  if is_centering_prefix(first) and second and second.t == 'Table'
+     and is_group_suffix(blocks[i + 2]) then
+    return second, 3
   end
+  return nil, 0
+end
 
+local function convert_tables(blocks)
+  local out, i = pandoc.List:new(), 1
+  while blocks[i] do
+    -- O título ou o parágrafo que presenta a táboa vai con ela
+    local lead = (blocks[i].t == 'Header' or is_lead_in(blocks[i])) and blocks[i] or nil
+    local first = lead and i + 1 or i
+    local tbl, size = table_at(blocks, first)
+    if not tbl then
+      out:insert(blocks[i])
+      i = i + 1
+    else
+      local small = is_small(tbl)
+      local protected, chunk_lines, penult = first_chunk(tbl)
+      if lead then
+        -- A reserva vai antes do parágrafo e das cabeceiras que o precedan:
+        -- entre eles e a táboa deixaría o corte que se quere evitar, e
+        -- desincronizaría a longtable.
+        local needed = small and small_table_lines(tbl) or chunk_lines
+        if lead.t ~= 'Header' then
+          -- HEADING_LINES conta a separación que deixa un título; despois dun
+          -- parágrafo quedan dúas liñas.
+          needed = needed + lead_in_lines(lead) - (small and 0 or HEADING_LINES - LEAD_IN_GAP)
+        end
+        -- O título do documento (nivel 1) ten que seguir sendo o primeiro bloque
+        if lead.t ~= 'Header' or lead.level > 1 then insert_needspace(out, needed) end
+        out:insert(lead)
+      end
+      -- Sen nada que protexer diante, o tabular salta enteiro se non cabe: a
+      -- reserva non suma as filas que parten, porque só adiantaría o salto e
+      -- deixaría a páxina medio baleira.
+      local converted = small
+        and convert_small_table(tbl, not lead and #body_rows(tbl) + 5 or nil)
+        or pandoc.RawBlock('latex', enhance_longtable(table_latex(tbl), protected, penult))
+      if size == 3 then out:insert(blocks[first]) end
+      out:insert(converted)
+      if size == 3 then out:insert(blocks[first + 2]) end
+      i = first + size
+    end
+  end
   return out
 end
 
+if not FORMAT:match('latex') then return {} end
 return {
-  { Meta = read_meta },
   { Div = mark_column_tables },
-  { Blocks = Blocks },
+  { Blocks = convert_tables },
 }

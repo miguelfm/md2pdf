@@ -9,10 +9,11 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from md2pdf.engines import build_lualatex_cmd
+from md2pdf.engines import build_lualatex_cmd, lualatex
 
 ROOT = Path(__file__).resolve().parents[1]
-FILTERS = ['small-table.lua', 'keep-with-next.lua', 'callouts.lua']
+FILTERS = [name for name in lualatex.FILTERS
+           if name in {'small-table.lua', 'keep-with-next.lua', 'callouts.lua'}]
 
 
 @unittest.skipUnless(shutil.which('pandoc'), 'pandoc non está instalado')

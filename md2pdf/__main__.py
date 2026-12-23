@@ -9,6 +9,7 @@ Uso:
 """
 
 import argparse
+import os
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -37,6 +38,10 @@ Exemplos:
   md2pdf apuntes.md --plain                  # Sen TOC, título estilizado nin etiqueta
   md2pdf U1/ --ims U1-moodle.zip             # Paquete IMS para Moodle
 """
+
+# Sen -e, o formato é o da extensión de -o; con .tex sae o LaTeX intermedio
+_ENGINE_OF_SUFFIX = {'.pdf': 'lualatex', '.tex': 'lualatex', '.docx': 'docx',
+                     '.html': 'html', '.htm': 'html'}
 
 # Opcións que só teñen efecto nalgúns motores
 _ENGINES_OF_OPTION = {
@@ -70,7 +75,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     add = parser.add_argument
     add('inputs', nargs='+', help='Ficheiros .md ou directorios con .md')
-    add('-o', '--output', help='Nome do ficheiro de saída (só con 1 input)')
+    add('-o', '--output',
+        help='Nome do ficheiro de saída (só con 1 input); sen -e, a súa '
+             'extensión escolle o formato')
     add('-e', '--engine', choices=ENGINES,
         help=f'Motor: lualatex (PDF), docx (Word), html (HTML5). '
              f'Defecto: {DEFAULT_ENGINE}')
@@ -113,7 +120,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help='Abortar se se detectan problemas de estrutura no MD')
     add('--toc-depth', type=_positive_int, default=3, metavar='N',
         help='Profundidade do TOC (defecto: 3)')
-    add('--lang', default='gl', help='Idioma do documento (defecto: gl)')
+    add('--lang', default='',
+        help='Idioma do documento (defecto: o lang dos metadatos, ou gl)')
     add('--paper', default='a4', help='Tamaño de páxina (defecto: a4)')
     add('--highlight', default='auto',
         help='Estilo de resaltado (defecto: auto → drake-jb.theme se existe, '
@@ -148,6 +156,15 @@ def _check_combinations(args: argparse.Namespace,
         args.engine = 'html'
     elif args.ims_title:
         parser.error('--ims-title só se pode usar xunto con --ims')
+    if args.output:
+        suffix = Path(args.output).suffix
+        engine = _ENGINE_OF_SUFFIX.get(suffix.lower())
+        if suffix and not engine:
+            parser.error(f'-o {args.output}: a extensión {suffix} non é a de '
+                         f'ningún formato (.pdf, .docx ou .html)')
+        if engine and args.engine not in (None, engine):
+            parser.error(f'-o {args.output} non corresponde a -e {args.engine}')
+        args.engine = engine or args.engine
     args.engine = args.engine or DEFAULT_ENGINE
 
     if args.listings:
@@ -212,12 +229,17 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         parser.error('-o/--output só se pode usar cun único ficheiro de entrada')
     # Varios documentos á vez repártense os fíos dos diagramas
     workers = min(args.jobs, len(files))
+    if workers > 1:
+        # Python lanza eses procesos con -c, que busca os módulos primeiro no
+        # cartafol actual: un random.py que houbese nel executábase.
+        os.environ.setdefault('PYTHONSAFEPATH', '1')
     options = replace(_options_from(args), diagram_workers=max(1, MAX_WORKERS // workers))
 
     print()
     if args.ims:
         success = build_ims_package(files, Path(args.ims), template,
-                                    package_title=args.ims_title, options=options)
+                                    package_title=args.ims_title, options=options,
+                                    workers=workers)
         print()
         return 0 if success else 1
 

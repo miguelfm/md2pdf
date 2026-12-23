@@ -1,3 +1,7 @@
+import contextlib
+import io
+import multiprocessing
+import os
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -74,6 +78,43 @@ class ImsPackageTests(unittest.TestCase):
                 ]
                 self.assertEqual(titles, ['A01: Primeiro', 'A02: Segundo'])
 
+    def test_several_processes_give_the_same_package(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            d = Path(temporary)
+            sources = []
+            for n in range(1, 5):
+                sources.append(d / f'U1A{n}.md')
+                sources[-1].write_text(f'# Actividade {n}\n\n[Seguinte](U1A{n % 4 + 1}.md)\n',
+                                       encoding='utf-8')
+            contents, environment = [], dict(os.environ)
+            for workers in (1, 3):
+                out = d / f'paquete-{workers}' / 'ud1.zip'
+                self.assertTrue(build_ims_package(
+                    sources, out, ROOT / 'md2pdf.html', workers=workers,
+                    highlight=str(ROOT / 'drake-jb.theme')))
+                with zipfile.ZipFile(out) as archive:
+                    contents.append([(name, archive.read(name)) for name in archive.namelist()])
+            self.assertEqual(contents[0], contents[1])
+            self.assertEqual(len(contents[0]), 5)
+            self.assertEqual(dict(os.environ), environment)
+
+    def test_failed_document_stops_the_package(self):
+        for workers in (1, 2):
+            with self.subTest(workers=workers), tempfile.TemporaryDirectory() as temporary:
+                d = Path(temporary)
+                (d / 'a.md').write_text('# A\n', encoding='utf-8')
+                (d / 'b.md').write_text('# B\n\n![](falta.png)\n', encoding='utf-8')
+                out = d / 'ud1.zip'
+                errors = io.StringIO()
+                with contextlib.redirect_stderr(errors):
+                    ok = build_ims_package(
+                        [d / 'b.md', d / 'a.md'], out, ROOT / 'md2pdf.html',
+                        workers=workers, strict=True)
+                self.assertFalse(ok)
+                self.assertFalse(out.exists())
+                self.assertIn('fallou b.md', errors.getvalue())
+                self.assertEqual(multiprocessing.active_children(), [])
+
     def test_strict_rejects_markdown_link_outside_package(self):
         with tempfile.TemporaryDirectory() as temporary:
             d = Path(temporary)
@@ -108,6 +149,10 @@ class ImsResourceTests(unittest.TestCase):
                     '<a href="falta.pdf">pdf</a> <a href="https://x.org/a.pdf">web</a>')
             assets: dict[Path, str] = {}
             used: set[str] = set()
+            for name in ('b.md', 'c.markdown'):
+                link, _ = _rewrite_markdown_links(
+                    f'<a href="{name}#x">x</a>', source, {(d / name).resolve(): 'x.html'}, {})
+                self.assertEqual(link, '<a href="x.html#x">x</a>')
             out, warnings = _rewrite_markdown_links(html, source, {}, assets, used)
             self.assertIn('href="recursos/partida.zip"', out)
             self.assertEqual(used, {'recursos/partida.zip'})

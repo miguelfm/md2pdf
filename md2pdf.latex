@@ -2,7 +2,7 @@
 % Substitúe Eisvogel. Sen dependencias externas.
 %
 % Variables Pandoc soportadas:
-%   fontsize, papersize, lang, babel-otherlangs
+%   fontsize, papersize, lang (nome de polyglossia), lang-code (gl, en…), babel-otherlangs
 %   mainfont, mainfontoptions, sansfont, sansfontoptions, monofont, monofontoptions
 %   geometry, colorlinks, linkcolor, urlcolor, citecolor
 %   title, author, subject, keywords
@@ -92,6 +92,7 @@ $else$%
 $endif$%
   breaklinks=true,%
   pdfcreator={md2pdf + LuaLaTeX},%
+  $if(lang-code)$pdflang={$lang-code$},$endif$%
   $if(title)$pdftitle={$title$},$endif$%
   $if(author)$pdfauthor={$for(author)$$author$$sep$, $endfor$},$endif$%
   $if(subject)$pdfsubject={$subject$},$endif$%

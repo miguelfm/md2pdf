@@ -13,6 +13,7 @@ import signal
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 from .converter import ConversionOptions, convert_one
@@ -21,6 +22,9 @@ from .process import exit_on_signals
 
 # Documento, saída, template e opcións
 Job = tuple[Path, Path, Path | None, ConversionOptions]
+
+# Prazo para que os procesos pechen os seus programas e borren os temporais
+_STOP_SECONDS = 5.0
 
 
 class _Capture(io.TextIOBase):
@@ -42,36 +46,55 @@ def _init_worker() -> None:
 
 def _convert_captured(job: Job) -> tuple[bool, list[tuple[str, str]]]:
     log: list[tuple[str, str]] = []
-    with contextlib.redirect_stdout(_Capture(log, 'stdout')), \
-         contextlib.redirect_stderr(_Capture(log, 'stderr')):
-        return convert_one(*job), log
+    try:
+        with contextlib.redirect_stdout(_Capture(log, 'stdout')), \
+             contextlib.redirect_stderr(_Capture(log, 'stderr')):
+            return convert_one(*job), log
+    except SystemExit as leaving:
+        # Chegou un sinal e xa se limpou todo. O executor atraparía a excepción
+        # e este proceso seguiría vivo, á espera de máis traballo.
+        os._exit(leaving.code)
 
 
-def convert_all(jobs: list[Job], workers: int) -> int:
-    """Converte todos os documentos e devolve cantos fallaron.
+def _stop_workers() -> None:
+    """Remata os procesos en marcha, con tempo para que pechen os seus programas."""
+    children = multiprocessing.active_children()
+    for child in children:
+        child.terminate()
+    deadline = time.monotonic() + _STOP_SECONDS
+    for child in children:
+        child.join(max(0.0, deadline - time.monotonic()))
+        child.kill()
+
+
+def convert_jobs(jobs: list[Job], workers: int) -> list[bool]:
+    """Converte todos os documentos e di de cada un se saíu ben.
 
     Con varios á vez, as mensaxes de cada un saen xuntas e na orde de entrada.
     """
     if workers <= 1 or len(jobs) <= 1:
-        failed = sum(not convert_one(*job) for job in jobs)
-    else:
-        failed = 0
-        # Python lanza estes procesos con -c, que busca os módulos primeiro no
-        # cartafol actual: un random.py que houbese nel executábase.
-        os.environ.setdefault('PYTHONSAFEPATH', '1')
-        with ProcessPoolExecutor(min(workers, len(jobs)),
-                                 initializer=_init_worker) as pool:
-            try:
-                for success, log in pool.map(_convert_captured, jobs):
-                    for stream, text in log:
-                        getattr(sys, stream).write(text)
-                    sys.stdout.flush()
-                    failed += not success
-            except BaseException:
-                pool.shutdown(wait=False, cancel_futures=True)
-                for child in multiprocessing.active_children():
-                    child.terminate()
-                raise
+        return [convert_one(*job) for job in jobs]
+    results: list[bool] = []
+    with ProcessPoolExecutor(min(workers, len(jobs)), initializer=_init_worker) as pool:
+        try:
+            for success, log in pool.map(_convert_captured, jobs):
+                for stream, text in log:
+                    getattr(sys, stream).write(text)
+                sys.stdout.flush()
+                results.append(success)
+        except BrokenProcessPool:
+            print('  ✗ ERRO: un dos procesos rematou de golpe, quizais por falta de '
+                  'memoria. Proba con menos documentos á vez (-j)', file=sys.stderr)
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            _stop_workers()
+            raise
+    return results + [False] * (len(jobs) - len(results))
+
+
+def convert_all(jobs: list[Job], workers: int) -> int:
+    """Converte todos os documentos, imprime o resumo e devolve cantos fallaron."""
+    failed = convert_jobs(jobs, workers).count(False)
     if len(jobs) > 1:
         print(f'\n  ✓ {len(jobs) - failed} convertidos'
               + (f', ✗ {failed} con erros' if failed else ''))

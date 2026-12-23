@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ..markdown import split_front_matter
+from ..markdown import read_text, split_front_matter
 from .renderers import RENDERERS
 
 _NAMES = {alias: renderer.name for renderer in RENDERERS
@@ -18,7 +18,7 @@ def load_diagram_defaults(text: str, metadata_file: Path | None = None) -> dict[
     """Opcións por tipo de diagrama; o front matter ten prioridade."""
     sources = [split_front_matter(text)[0] or '']
     if metadata_file:
-        sources.insert(0, metadata_file.read_text(encoding='utf-8-sig'))
+        sources.insert(0, read_text(metadata_file))
     defaults: dict[str, dict] = {}
     for source in sources:
         if not re.search(r'^diagrams\s*:', source, re.MULTILINE):

@@ -31,6 +31,7 @@ FILTERS = (
     'compact-code.lua',       # bloques .compact
     'keep-code.lua',          # bloques curtos indivisíbeis
     'hl-lines.lua',           # hl="1,3"
+    'long-code.lua',          # URL e tokens máis longos ca a liña
 )
 
 
@@ -215,6 +216,7 @@ def build_lualatex_cmd(
     meta = meta or {}
     body_font = 'serif' if serif else 'sans'
     link_color = 'black' if print_mode else None
+    language = _to_polyglossia(lang)
 
     # Se o template está nun directorio de Pandoc, usar só o nome base
     template_arg = (template.stem if template.parent in _pandoc_template_dirs()
@@ -227,8 +229,10 @@ def build_lualatex_cmd(
         f'--template={template_arg}',
         '-s',
         '--shift-heading-level-by=-1',
-        '-V', f'lang={_to_polyglossia(lang)}',
-        '-V', 'babel-otherlangs=english,spanish',
+        '-V', f'lang={language}',
+        '-V', f'lang-code={lang}',
+        '-V', 'babel-otherlangs=' + ','.join(
+            other for other in ('english', 'spanish') if other != language),
         '-V', f'papersize={papersize}',
         '-V', 'fontsize=13pt',
         '-V', f'mainfont={_detect_font("serif" if serif else "main")}',

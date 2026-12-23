@@ -14,7 +14,7 @@ import json
 import re
 from pathlib import Path
 
-from .markdown import split_front_matter
+from .markdown import read_text, split_front_matter
 
 # Opcións que len os filtros Lua dos metadatos de Pandoc. Hai que pasarllas á
 # parte, porque o preprocesamento retira o front matter.
@@ -25,8 +25,8 @@ FILTER_ALIASES = {'terminal-style': 'terminal-blocks', 'compact-code': 'code-com
 
 # Claves do front matter que usa md2pdf; as demais pertencen ao documento.
 KNOWN_KEYS = frozenset({
-    'title', 'author', 'keywords', 'subject', 'activity', 'module', 'course',
-    'school', 'subtitle', 'serif', 'body-font', 'font-body', 'inline-pill',
+    'title', 'author', 'keywords', 'subject', 'lang', 'activity', 'module',
+    'course', 'school', 'subtitle', 'serif', 'body-font', 'font-body', 'inline-pill',
     'toc-auto-width', *FILTER_KEYS, *FILTER_ALIASES,
 })
 
@@ -132,8 +132,7 @@ def _find_metadata_file(md_path: Path) -> Path | None:
 
 def _load_metadata_file(path: Path) -> dict[str, str]:
     """Le un ficheiro YAML de metadatos."""
-    # utf-8-sig le igual un ficheiro con BOM ou sen el, e elimina a marca
-    text = path.read_text(encoding='utf-8-sig')
+    text = read_text(path)
     # O ficheiro pode levar as raias --- dun documento YAML
     yaml, _ = split_front_matter(text)
     return parse_metadata(text if yaml is None else yaml)

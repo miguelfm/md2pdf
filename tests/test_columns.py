@@ -4,9 +4,12 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from md2pdf.engines import lualatex
+
 ROOT = Path(__file__).resolve().parents[1]
-FILTERS = ['auto-table-widths.lua', 'small-table.lua', 'keep-with-next.lua',
-           'columns.lua', 'callouts.lua', 'figure-captions.lua']
+FILTERS = [name for name in lualatex.FILTERS if name in {
+    'figure-captions.lua', 'auto-table-widths.lua', 'small-table.lua',
+    'keep-with-next.lua', 'columns.lua', 'callouts.lua'}]
 
 TABLES = '''
 :::: columns
@@ -69,6 +72,13 @@ class ColumnsTests(unittest.TestCase):
         latex = self.render(columns('.column width="30%"', '.column'))
         widths = re.findall(r'\{([\d.]+)\\linewidth\}', latex)
         self.assertEqual(widths, ['0.300', '0.660'])
+
+    def test_content_outside_the_columns_is_kept(self):
+        latex = self.render(':::: columns\n\nAntes:\n\n::: column\nUn\n:::\n\n'
+                            '::: column\nDous\n:::\n\nDespois.\n\n::::\n')
+        order = [latex.index(text) for text in
+                 ('Antes:', r'\begin{minipage}', 'Un', 'Dous', r'\end{minipage}\par', 'Despois.')]
+        self.assertEqual(order, sorted(order))
 
     def test_single_reserve_before_columns(self):
         latex = self.render(columns())

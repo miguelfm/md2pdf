@@ -96,8 +96,13 @@ function Div(el)
 
             local blocks = {}
             table.insert(blocks, before)
-            for _, b in ipairs(el.content) do
-                table.insert(blocks, b)
+            if el.identifier ~= '' then
+                -- O destino das ligazóns [texto](#identificador)
+                table.insert(blocks, pandoc.Div(el.content, pandoc.Attr(el.identifier)))
+            else
+                for _, b in ipairs(el.content) do
+                    table.insert(blocks, b)
+                end
             end
 
             if kind == 'task' then

@@ -40,13 +40,15 @@ class _Vault:
     def __init__(self) -> None:
         self._prefix = _MARK + uuid.uuid4().hex
         self._saved: list[str] = []
+        self.fixed = 0          # bloques aos que se lles puxo linguaxe
 
     def hide(self, text: str) -> str:
         parts, end = [], 0
         for region in regions(text):
             original = text[region.start:region.stop]
-            if region.kind == 'fence':
-                original = _with_language(region, original)
+            if region.kind == 'fence' and not code_language(region.info):
+                original = _as_text(region, original)
+                self.fixed += 1
             newline = '\n' if original.endswith('\n') else ''
             # A marca leva a sangría do bloque para seguir na súa lista
             indent = original[:len(original) - len(original.lstrip(' \t'))]
@@ -64,10 +66,8 @@ class _Vault:
         return text
 
 
-def _with_language(region: Region, original: str) -> str:
-    """Ponlle a linguaxe text á valla que non ten ningunha."""
-    if code_language(region.info):
-        return original
+def _as_text(region: Region, original: str) -> str:
+    """Ponlle a linguaxe text a unha valla que non ten ningunha."""
     opener, newline, rest = original.partition('\n')
     if region.info.startswith('{'):
         # Bloque con atributos pero sen clase: engádese .text e consérvanse o
@@ -75,7 +75,6 @@ def _with_language(region: Region, original: str) -> str:
         fixed = region.marker + '{.text ' + region.info[1:].lstrip()
     else:
         fixed = region.marker + 'text'
-    print('  ⚠  Auto-fixado: bloque de código sen linguaxe → text', file=sys.stderr)
     return opener[:opener.index(region.marker)] + fixed + newline + rest
 
 
@@ -259,6 +258,9 @@ def preprocess_md(text: str, engine: str = 'lualatex',
     if callouts:
         # O código que ía dentro dunha cita só se ve coma tal ao quitar os >
         text = vault.hide('\n'.join(_convert_callout_blockquotes(text.split('\n'))))
+    if vault.fixed:
+        what = '1 bloque' if vault.fixed == 1 else f'{vault.fixed} bloques'
+        print(f'  ⚠  Auto-fixado: {what} de código sen linguaxe → text', file=sys.stderr)
     lines = _clean_prose(_setext_to_atx(text.split('\n')))
     text = '\n'.join(_normalize_divs(lines))
     return _title_first(vault.restore(text)).rstrip('\n') + '\n'

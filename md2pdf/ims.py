@@ -20,8 +20,9 @@ from dataclasses import dataclass
 from dataclasses import replace as dataclass_replace
 from pathlib import Path
 
-from .converter import ConversionOptions, _format_size, convert_one
-from .markdown import find_heading
+from .batch import convert_jobs
+from .converter import MARKDOWN_SUFFIXES, ConversionOptions, _format_size
+from .markdown import find_heading, read_text
 from .metadata import load_metadata
 
 
@@ -60,10 +61,10 @@ def _item_title(path: Path, no_metadata: bool = False) -> str:
     a etiqueta máis compacta para un menú de navegación.
     """
     try:
-        text = path.read_text(encoding='utf-8-sig')
-    except (OSError, UnicodeDecodeError):
+        text = read_text(path)
+        meta = {} if no_metadata else load_metadata(path, text)[0]
+    except (OSError, ValueError):
         return path.stem            # convert_one() explicará o erro
-    meta = {} if no_metadata else load_metadata(path, text)[0]
     heading = find_heading(text, 1)
     return (meta.get('activity') or meta.get('title')
             or (heading.title if heading else '') or path.stem)
@@ -174,8 +175,8 @@ def _rewrite_markdown_links(
 ) -> tuple[str, list[str]]:
     """Reescribe as ligazóns locais para que funcionen dentro do paquete.
 
-    - ``.md`` incluídos no paquete → o seu HTML.
-    - ``.md`` fóra do paquete → aviso (``--strict`` rexéitao).
+    - Markdown incluído no paquete → o seu HTML.
+    - Markdown fóra do paquete → aviso (``--strict`` rexéitao).
     - Outros ficheiros locais (se se pasa ``assets``) → cópianse en
       ``recursos/`` e a ligazón apunta alí; se non existen, aviso.
       Sen isto, Moodle publicaría ligazóns rotas a ficheiros que non van no ZIP.
@@ -192,7 +193,7 @@ def _rewrite_markdown_links(
         decoded_path = urllib.parse.unquote(parsed.path)
         if not decoded_path:
             return match.group(0)
-        is_markdown = decoded_path.lower().endswith('.md')
+        is_markdown = Path(decoded_path).suffix.lower() in MARKDOWN_SUFFIXES
         if not is_markdown and assets is None:
             return match.group(0)
 
@@ -255,12 +256,13 @@ def build_ims_package(
     *,
     package_title: str | None = None,
     options: ConversionOptions | None = None,
+    workers: int = 1,
     **overrides,
 ) -> bool:
     """Xera un ZIP IMS con un HTML autocontido por cada Markdown.
 
-    Admite as mesmas opcións que convert_one(). A operación é atómica: se falla
-    calquera conversión, non se publica o ZIP.
+    Admite as mesmas opcións que convert_one() e converte ``workers`` documentos
+    á vez. A operación é atómica: se falla calquera, non se publica o ZIP.
     """
     if not files:
         return False
@@ -280,11 +282,16 @@ def build_ims_package(
         warnings: list[str] = []
         assets: dict[Path, str] = {}
 
+        jobs = [(item.source, directory / item.html_name, template, options)
+                for item in items]
+        failed = [item.source.name
+                  for item, success in zip(items, convert_jobs(jobs, workers)) if not success]
+        if failed:
+            print(f'  ✗ IMS non xerado: fallou {", ".join(failed)}.', file=sys.stderr)
+            return False
+
         for index, item in enumerate(items):
             html_path = directory / item.html_name
-            if not convert_one(item.source, html_path, template, options):
-                print(f'  ✗ IMS non xerado: fallou {item.source.name}.', file=sys.stderr)
-                return False
             used_assets: set[str] = set()
             html_text, link_warnings = _rewrite_markdown_links(
                 html_path.read_text(encoding='utf-8'), item.source,

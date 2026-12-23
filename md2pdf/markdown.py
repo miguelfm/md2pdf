@@ -19,6 +19,18 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
+
+
+def read_text(path: Path) -> str:
+    """Contido dun documento ou dun ficheiro de metadatos, en UTF-8."""
+    try:
+        # utf-8-sig le igual un ficheiro con BOM ou sen el, e elimina a marca
+        return path.read_text(encoding='utf-8-sig')
+    except UnicodeDecodeError as error:
+        raise ValueError(f'{path.name} non está en UTF-8 (byte {error.start}); '
+                         f'gárdao con esa codificación') from error
+
 
 # ── Front matter ──────────────────────────────────────────────
 

@@ -79,15 +79,34 @@ local function lead_in_lines(block)
   return math.max(1, math.ceil(chars / CHARS_PER_LINE))
 end
 
-local function render_columns(div)
-  local columns = {}
+-- As columnas do div e o que leve solto antes e despois delas.
+local function split_content(div)
+  local before, columns, after = pandoc.Blocks({}), {}, pandoc.Blocks({})
   for _, block in ipairs(div.content) do
     if is_column(block) then
       table.insert(columns, block)
+    elseif #columns == 0 then
+      before:insert(block)
+    else
+      after:insert(block)
     end
   end
-  if #columns == 0 then return nil, 0 end
+  return before, columns, after
+end
 
+-- Os destinos das ligazóns ao conxunto e ás columnas. Van diante: dentro dunha
+-- minipage aliñada pola parte superior, desaliñarían a primeira liña.
+local function anchors(div, columns)
+  local out = pandoc.Blocks({})
+  for _, element in ipairs({ div, table.unpack(columns) }) do
+    if element.identifier ~= '' then
+      out:insert(pandoc.Div({}, pandoc.Attr(element.identifier)))
+    end
+  end
+  return out
+end
+
+local function render_columns(columns)
   local fixed, free = 0, 0
   local widths = {}
   for i, column in ipairs(columns) do
@@ -125,12 +144,14 @@ function Blocks(blocks)
   local out = pandoc.List:new()
   local changed = false
   for _, block in ipairs(blocks) do
-    local rendered, reserve = nil, 0
+    local before, columns, after = nil, {}, nil
     if block.t == 'Div' and block.classes:includes('columns') then
-      rendered, reserve = render_columns(block)
+      before, columns, after = split_content(block)
     end
-    if rendered then
+    if #columns > 0 then
       changed = true
+      out:extend(before)
+      local rendered, reserve = render_columns(columns)
       local lead = lead_in_lines(out[#out])
       if reserve > 0 or lead then
         local pos = #out + 1
@@ -141,7 +162,9 @@ function Blocks(blocks)
         out:insert(pos, pandoc.RawBlock('latex',
           string.format('\\Needspace{%d\\baselineskip}', reserve)))
       end
+      out:extend(anchors(block, columns))
       out:extend(rendered)
+      out:extend(after)
     else
       out:insert(block)
     end

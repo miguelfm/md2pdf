@@ -13,7 +13,8 @@
 -- HTML: ligazón normal ao ficheiro, co atributo download.
 -- DOCX e as demais saídas: ligazón normal.
 --
--- A ruta é relativa ao directorio de traballo, que é o do documento.
+-- A ruta é relativa ao directorio de traballo, que é o do documento. Se leva
+-- espazos, vai entre < >: [texto](<o meu ficheiro.java>){.attach}
 -- Un ficheiro que non existe ou un URL detén a conversión, para que
 -- ningún PDF saia cunha ligazón que non leva nada.
 
@@ -29,13 +30,17 @@ local function basename(target)
   return target:match('([^/\\]+)$') or target
 end
 
-local function exists(target)
-  local file = io.open(target, 'rb')
-  if file then
-    file:close()
-    return true
-  end
-  return false
+local function exists(path)
+  local file = io.open(path, 'rb')
+  if file then file:close() end
+  return file ~= nil
+end
+
+-- Pandoc garda as rutas como enderezos, cos espazos en %20.
+local function decode(target)
+  return (target:gsub('%%(%x%x)', function(code)
+    return string.char(tonumber(code, 16))
+  end))
 end
 
 -- Os valores van entre chaves nas opcións de attachfile2: as chaves, as
@@ -77,30 +82,35 @@ function Link(link)
     error('attach.lua: o adxunto ten que ser un ficheiro local, non '
       .. target)
   end
-  if not exists(target) then
-    error('attach.lua: non existe o ficheiro adxunto ' .. target)
+  local path = exists(target) and target or decode(target)
+  if not exists(path) then
+    error('attach.lua: non existe o ficheiro adxunto ' .. path)
   end
-  local name = basename(target)
+  local name = basename(path)
 
   if FORMAT:match('latex') then
+    if path:match('[#%%~{}\\]') then
+      error('attach.lua: LaTeX non admite # % ~ { } nin \\ no nome dun adxunto: '
+        .. path)
+    end
     local options = string.format(
       'mimetype=%s,ucfilespec={%s},description={%s}',
       option_value(mimetype(link, name)), pdfstring_value(name),
       pdfstring_value(name))
     -- \mdattachfile está no preámbulo: o texto da ligazón e a icona
     local inlines = {}
-    if not registered[target] then
-      registered[target] = true
+    if not registered[path] then
+      registered[path] = true
       -- embedfile escapa el o nome da entrada; o nome Unicode pasa por
       -- \pdfstringdef, como en attachfile2.
       table.insert(inlines, pandoc.RawInline('latex', string.format(
         '\\embedfile[filespec={%s},ucfilespec={%s},mimetype={%s},'
           .. 'desc={%s}]{%s}',
         option_value(name), pdfstring_value(name),
-        option_value(mimetype(link, name)), pdfstring_value(name), target)))
+        option_value(mimetype(link, name)), pdfstring_value(name), path)))
     end
     table.insert(inlines, pandoc.RawInline('latex',
-      '\\mdattachfile{' .. options .. '}{' .. target .. '}{'))
+      '\\mdattachfile{' .. options .. '}{' .. path .. '}{'))
     for _, inline in ipairs(link.content) do
       table.insert(inlines, inline)
     end

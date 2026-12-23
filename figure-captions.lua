@@ -18,6 +18,7 @@ local log_warn = pandoc.log and pandoc.log.warn
   or function(message) io.stderr:write('[WARNING] ' .. message .. '\n') end
 
 local NOUNS = { figure = 'Figura', table = 'Táboa' }
+local CAPTION_CHARS = 80  -- letras por liña dun pé de figura no PDF
 local counters = { figure = 0, table = 0 }
 local refs = {}           -- identificador → { target, kind, number }
 
@@ -152,15 +153,29 @@ local function add_label(caption, label)
   end
 end
 
+-- Na páxina dunha figura, o preámbulo garda sitio para dúas liñas de pé. Se o pé
+-- ten máis, unha imaxe tan alta coma a páxina ten que deixar o que falta.
+local function leave_room(figure, caption)
+  local lines = math.ceil(utf8.len(caption) / CAPTION_CHARS)
+  local content = figure.content[1] and figure.content[1].content
+  if lines > 2 and content and content[1] and content[1].t == 'Image' then
+    content:insert(1, pandoc.RawInline('latex',
+      string.format('\\addtolength{\\textheight}{-%d\\baselineskip}', lines - 2)))
+  end
+end
+
 -- Só leva número o que ten pé; o resto pode ser destino dunha ligazón.
 local function register(kind)
   return function(element)
     local number
-    if stringify(element.caption.long) ~= '' then
+    local caption = stringify(element.caption.long)
+    if caption ~= '' then
       counters[kind] = counters[kind] + 1
       number = counters[kind]
       if not IS_LATEX then
         add_label(element.caption, NOUNS[kind] .. ' ' .. number .. '.')
+      elseif kind == 'figure' then
+        leave_room(element, caption)
       end
     end
     if element.identifier ~= '' then
@@ -176,6 +191,13 @@ local function register_image(image)
   local key = canonical(image.identifier)
   if kind and not refs[key] then
     refs[key] = { target = image.identifier, kind = kind }
+  end
+  if IS_LATEX and image.identifier ~= '' then
+    -- O escritor LaTeX descarta o identificador das imaxes: lévao un Span. Fóra
+    -- do parágrafo, a áncora podería quedar na páxina anterior.
+    local anchor = pandoc.Attr(image.identifier)
+    image.identifier = ''
+    return { pandoc.RawInline('latex', '\\leavevmode'), pandoc.Span({ image }, anchor) }
   end
 end
 
@@ -203,9 +225,9 @@ local function reference(id)
   end
   local noun = NOUNS[found.kind]
   if not id:match('^%u') then noun = noun:lower() end
-  if IS_LATEX then
+  if IS_LATEX and found.number then
     return pandoc.RawInline('latex', '\\hyperref[' .. found.target .. ']{' .. noun
-      .. (found.number and '~\\ref*{' .. found.target .. '}' or '') .. '}')
+      .. '~\\ref*{' .. found.target .. '}}')
   end
   return pandoc.Link(noun .. (found.number and ' ' .. found.number or ''),
     '#' .. found.target, '', pandoc.Attr('', IS_HTML and { 'crossref' } or {}))

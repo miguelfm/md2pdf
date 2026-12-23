@@ -7,11 +7,11 @@
 $for(author-meta)$
   <meta name="author" content="$author-meta$" />
 $endfor$
-$if(keywords)$
-  <meta name="keywords" content="$for(keywords)$$keywords$$sep$, $endfor$" />
+$if(keywords-meta)$
+  <meta name="keywords" content="$keywords-meta$" />
 $endif$
-$if(subject)$
-  <meta name="description" content="$subject$" />
+$if(subject-meta)$
+  <meta name="description" content="$subject-meta$" />
 $endif$
   <title>$if(title-prefix)$$title-prefix$ – $endif$$pagetitle$</title>
   <style>
