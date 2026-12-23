@@ -119,6 +119,11 @@ class OtherFormatsTests(PipelineCase):
             with zipfile.ZipFile(path) as docx:
                 self.assertIn('<w:lang w:val="gl"', docx.read('word/styles.xml').decode())
 
+    def test_docx_table_of_contents_title(self):
+        path, _ = self.convert('# T\n\n## Sección\n', '.docx', 'docx')
+        with zipfile.ZipFile(path) as docx:
+            self.assertIn('>Índice</w:t>', docx.read('word/document.xml').decode())
+
     def test_missing_attachment_is_explained_without_internals(self):
         with self.assertRaises(self.failureException) as failure:
             self.convert('# T\n\n[x](nada.txt){.attach}\n', '.html', 'html')

@@ -58,11 +58,13 @@ def _font_installed(name: str, *options: str) -> bool:
         result = subprocess.run(
             ['luaotfload-tool', *options, f'--find={name}'],
             capture_output=True, text=True, encoding='utf-8', errors='replace',
-            timeout=10,
+            timeout=60,         # a primeira vez ten que crear o índice de fontes
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return 'found!' in result.stdout.lower()
+    # En Windows, se a ruta do perfil leva tiles, luaotfload-tool non fai nada, e
+    # sen dar erro. LuaLaTeX si vai ben, así que a fonte dáse por instalada.
+    return 'found!' in result.stdout.lower() or not (result.stdout + result.stderr).strip()
 
 
 def _detect_font(role: str) -> str:
@@ -79,6 +81,12 @@ def _detect_font(role: str) -> str:
              if _font_installed(name, *options)),
             candidates[0])
     return _font_cache[candidates]
+
+
+def missing_fonts() -> list[str]:
+    """Fontes do documento das que LuaLaTeX non atopa nin unha alternativa."""
+    return [candidates[0] for role, candidates in FONT_CANDIDATES.items()
+            if role != 'main' and not _font_installed(_detect_font(role))]
 
 
 # ── Admonitions automáticos en cabeceiras ────────────────────

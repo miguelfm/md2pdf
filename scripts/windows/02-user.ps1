@@ -1,68 +1,66 @@
-# Run as your normal Windows user AFTER 01-system.ps1.
-param([switch]$WithMermaid)
-$ErrorActionPreference = 'Stop'
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-if (([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw 'Executa este script no PowerShell normal do teu usuario, sen administrador.'
-}
-function Invoke-Checked([string]$Command, [string[]]$Arguments) {
-    & $Command @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "$Command fallou: $LASTEXITCODE" }
-}
+# Instala md2pdf e todo o que precisa. Nun PowerShell normal, sen administrador:
+#
+#   powershell -ExecutionPolicy Bypass -File scripts\windows\02-user.ps1
+#
+# Se faltan programas, pide permiso e lanza 01-system.ps1. Podese repetir: so
+# instala o que falte. -NoMermaid aforra Node.js e o navegador que usa Mermaid.
+# -WithMermaid xa non fai falta; admitese porque aparecia nas instrucions.
+param([switch]$NoMermaid, [switch]$WithMermaid)
+. (Join-Path $PSScriptRoot 'common.ps1')
+
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if (-not (Test-Path (Join-Path $repo 'install-md2pdf.py'))) { throw "Non se atopa o repositorio: $repo" }
-$env:PATH = [Environment]::GetEnvironmentVariable('PATH','Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH','User')
-$texBins = @(Get-ChildItem 'C:\texlive\*\bin\windows' -Directory -ErrorAction SilentlyContinue | Sort-Object FullName -Descending)
-$pathsToAdd = @((Join-Path $env:LOCALAPPDATA 'md2pdf'))
-if ($texBins.Count) { $pathsToAdd += $texBins[0].FullName }
-$userPath = [Environment]::GetEnvironmentVariable('PATH','User')
-$entries = @($userPath -split ';' | Where-Object { $_ })
-$missing = @($pathsToAdd | Where-Object { $entries -notcontains $_ })
-if ($missing.Count) {
-    $entries += $missing
-    [Environment]::SetEnvironmentVariable('PATH',($entries -join ';'),'User')
+$policies = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$account = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$alwaysElevated = $policies.EnableLUA -eq 0 -or $account.IsWellKnown('AccountAdministratorSid')
+if ((Test-Administrator) -and -not $alwaysElevated) {
+    throw 'Executa este script nun PowerShell normal, sen administrador: xa pide el o permiso cando fai falta.'
 }
-$env:PATH = ($pathsToAdd -join ';') + ';' + $env:PATH
-[Environment]::SetEnvironmentVariable('PYTHONUTF8','1','User')
-$env:PYTHONUTF8 = '1'
-foreach ($cmd in @('python.exe','pandoc.exe','lualatex.exe','luaotfload-tool')) {
-    if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "Falta $cmd. Executa primeiro 01-system.ps1." }
+
+function Get-Missing {
+    Get-MissingComponents | Where-Object { -not ($NoMermaid -and $_ -eq 'nodejs') }
 }
-$venv = Join-Path $PSScriptRoot '.venv'
-if (-not (Test-Path "$venv\Scripts\python.exe")) { Invoke-Checked 'python.exe' @('-m','venv',$venv) }
-$python = Join-Path $venv 'Scripts\python.exe'
-Invoke-Checked $python @('-m','pip','install','PyMuPDF','Pillow','PyYAML','vl-convert-python>=1.7,<2','pypdf')
-if ($WithMermaid) {
-    Invoke-Checked 'npm.cmd' @('install','-g','@mermaid-js/mermaid-cli')
-    $npmPrefix = (& npm.cmd config get prefix | Select-Object -Last 1).Trim()
-    if ($LASTEXITCODE -ne 0) { throw 'Non se puido obter o prefixo npm.' }
-    if ($entries -notcontains $npmPrefix) {
-        $entries += $npmPrefix
-        [Environment]::SetEnvironmentVariable('PATH',($entries -join ';'),'User')
+
+function Install-System([string[]]$Names) {
+    # A ventana de administrador non ve as unidades de rede desta conta
+    $local = Join-Path $env:TEMP 'md2pdf-instalador'
+    New-Item -ItemType Directory -Path $local -Force | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot '*.ps1') $local -Force
+    $script = Join-Path $local '01-system.ps1'
+    $log = Join-Path $local '01-system.log'
+    Write-Host "Falta: $($Names -join ', '). Instalase noutra ventana, que pide permiso de administrador."
+    Write-Host 'Pode tardar bastante se hai que instalar TeX Live.'
+    try {
+        $process = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -Only $($Names -join ',') -Log `"$log`""
+        if ($process.ExitCode -ne 0) { Write-Warning "Algo fallou. O detalle esta en $log" }
+    } catch {
+        Write-Warning "Non se instalou nada: $_"
     }
-    $env:PATH = $npmPrefix + ';' + $env:PATH
-    Invoke-Checked 'mmdc.cmd' @('--version')
 }
-Invoke-Checked 'luaotfload-tool' @('--update','--force')
-foreach ($font in @('Source Serif 4','Source Sans 3','Source Code Pro','JetBrains Mono')) {
-    $result = & luaotfload-tool "--find=$font" 2>&1
-    $result | Out-Host
-    if ($LASTEXITCODE -ne 0 -or ($result -join "`n") -notmatch '(?i)found!') { throw "Non se atopa a fonte: $font" }
+
+$missing = @(Get-Missing)
+if ($missing) {
+    Install-System $missing
+    $missing = @(Get-Missing)
 }
-Invoke-Checked $python @((Join-Path $repo 'install-md2pdf.py'))
-$launcher = Join-Path $env:LOCALAPPDATA 'md2pdf\md2pdf.cmd'
-Invoke-Checked $launcher @('--help')
-$sample = Join-Path $PSScriptRoot 'proba.md'
-foreach ($format in @('lualatex','html','docx')) {
-    $ext = @{lualatex='pdf';html='html';docx='docx'}[$format]
-    $output = Join-Path $PSScriptRoot "proba.$ext"
-    Invoke-Checked $launcher @($sample,'-e',$format,'-o',$output)
-    if (-not (Test-Path $output) -or (Get-Item $output).Length -eq 0) { throw "Non se xerou $output" }
+$python = Find-Python
+if (-not $python) { throw 'Sen Python 3.10 ou posterior non se pode instalar md2pdf.' }
+
+[Environment]::SetEnvironmentVariable('PYTHONUTF8', '1', 'User')
+$env:PYTHONUTF8 = '1'
+$browser = Test-Path "$env:USERPROFILE\.cache\puppeteer\chrome-headless-shell"
+if (-not $NoMermaid -and -not ($browser -and (Get-Command mmdc.cmd -ErrorAction SilentlyContinue))) {
+    Write-Host "`nInstalando Mermaid e o navegador co que debuxa..."
+    # Desde npm 12, sen --allow-scripts non baixa o navegador, e non da erro
+    try { Invoke-Checked 'npm.cmd' @('install', '-g', '--allow-scripts=puppeteer', '@mermaid-js/mermaid-cli') } catch { Write-Warning "$_" }
+    Update-Path
+    if (-not (Get-Command mmdc.cmd -ErrorAction SilentlyContinue)) { $missing += 'mermaid-cli' }
 }
-# Use Python single-quoted literals: Windows PowerShell strips embedded double
-# quotes when passing native command arguments (including Python's -c code).
-$verifyPdf = @'
-import pymupdf,sys; d=pymupdf.open(sys.argv[1]); assert len(d)>0; assert 'Windows' in ''.join(p.get_text() for p in d); print('PDF verificado:',len(d),'paxinas')
-'@
-Invoke-Checked $python @('-c',$verifyPdf,(Join-Path $PSScriptRoot 'proba.pdf'))
-Write-Host 'Instalacion e probas completadas. Abre outro terminal para usar md2pdf desde calquera cartafol.'
+
+# Copia md2pdf, crea o seu entorno de Python, pon no PATH o que faga falta e
+# comprobao todo convertendo scripts\proba.md aos tres formatos.
+& $python (Join-Path $repo 'install-md2pdf.py') --check
+$works = $LASTEXITCODE -eq 0
+if ($missing) { Write-Warning "Quedou sen instalar: $($missing -join ', '). Repite este script para tentalo de novo." }
+if (-not $works -or $missing) { exit 1 }
+Write-Host 'Abre outro terminal para usar md2pdf desde calquera cartafol.'

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..process import run as run_process
+from ..programs import missing_program
 
 BOOLEAN = frozenset({'true', 'false', '1', '0'})
 NUMBER = re.compile(r'\d{1,4}')
@@ -37,7 +38,6 @@ class BaseRenderer:
     label = ''
     languages: tuple[str, ...] = ()
     executable_names: tuple[str, ...] = ()
-    missing = 'non está instalado'
 
     # Opcións propias e valores que admiten: un conxunto de nomes, NUMBER ou
     # BOOLEAN. As BOOLEAN poden ir soas no bloque: {.d2 sketch}.
@@ -59,7 +59,11 @@ class BaseRenderer:
 
     def missing_message(self, count: int) -> str:
         what = 'un diagrama' if count == 1 else f'{count} diagramas'
-        return f'{what} sen debuxar: {self.missing}'
+        return f'{what} sen debuxar: {self.missing()}'
+
+    def missing(self) -> str:
+        """Que falta para poder debuxar e como se instala."""
+        return missing_program(self.executable_names[0])
 
     def cache_tag(self) -> str:
         return self.render_tag

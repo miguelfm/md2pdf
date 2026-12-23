@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from .config import INSTALL_DIR, TEMPLATE_NAMES, _pandoc_template_dirs
+from .programs import install_commands
 
 # Os filtros non van aquí: decláraos cada motor na súa lista FILTERS
 _BASE_ASSETS = (
@@ -84,15 +85,6 @@ def check_dependencies(engine: str) -> None:
     missing = [name for name in required if shutil.which(name) is None]
     if not missing:
         return
-    print(f"\n  ERRO: Non se atopan: {', '.join(missing)}\n", file=sys.stderr)
-    if engine == 'lualatex':
-        print('  Instalación (PDF):\n'
-              '    Arch:    sudo pacman -S pandoc-cli texlive-luatex '
-              'texlive-latexextra texlive-fontsextra\n'
-              '    Windows: Pandoc e TeX Live; ver docs/INSTALL_WINDOWS.md',
-              file=sys.stderr)
-    else:
-        print('  Instalación:\n'
-              '    Arch:    sudo pacman -S pandoc-cli\n'
-              '    Windows: winget install JohnMacFarlane.Pandoc', file=sys.stderr)
+    print(f"\n  ERRO: Non se atopan: {', '.join(missing)}\n\n  Para instalalos:",
+          *install_commands(*missing), sep='\n    ', file=sys.stderr)
     sys.exit(1)

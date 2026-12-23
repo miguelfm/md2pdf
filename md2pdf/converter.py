@@ -7,6 +7,8 @@ polo camiño vai nun cartafol temporal que se borra ao rematar, tamén se a
 conversión falla ou se interrompe.
 """
 
+import glob
+import itertools
 import re
 import shlex
 import shutil
@@ -36,6 +38,8 @@ ENGINE_LABELS = {'lualatex': 'LuaLaTeX', 'docx': 'DOCX', 'html': 'HTML5'}
 DIAGRAM_LABELS = {renderer.name: renderer.label for renderer in RENDERERS}
 # Marca que deixa md2pdf-preamble.tex por cada páxina da que sae contido
 OVERFLOW_MARK = re.compile(r'MD2PDF_OVERFLOW (\S+)\.')
+# As palabras que engade md2pdf (Figura, Táboa, Índice) non son as de Pandoc
+PANDOC_WORDS = re.compile('Could not load translations|has no translation defined')
 
 
 @dataclass(frozen=True)
@@ -77,18 +81,26 @@ def _natural_key(path: Path) -> list:
             for part in re.split(r'(\d+)', path.name)]
 
 
+def _expand(name: str) -> list[Path]:
+    """Os ficheiros de «*.md»: en Windows, o terminal pásao sen substituír."""
+    path = Path(name)
+    if not re.search('[*?]', name) or path.exists():
+        return [path]
+    found = glob.glob(name.replace('[', '[[]'))
+    return sorted(map(Path, found), key=_natural_key) or [path]
+
+
 def collect_files(paths: list[str]) -> list[Path]:
     """Recolle os ficheiros Markdown das rutas dadas (ficheiros ou directorios)."""
     files: list[Path] = []
-    for name in paths:
-        path = Path(name)
+    for path in itertools.chain.from_iterable(map(_expand, paths)):
         if path.is_dir():
             files.extend(sorted(
                 (child for child in path.iterdir()
                  if child.suffix.lower() in MARKDOWN_SUFFIXES and child.is_file()),
                 key=_natural_key))
         elif not path.is_file():
-            print(f'  Aviso: {name} non existe, ignorado.', file=sys.stderr)
+            print(f'  Aviso: {path} non existe, ignorado.', file=sys.stderr)
         elif path.suffix.lower() in MARKDOWN_SUFFIXES:
             files.append(path)
         else:
@@ -124,7 +136,8 @@ def _extract_latex_errors(stderr: str) -> list[str]:
     Extrae as mensaxes de erro relevantes do stderr de LuaLaTeX.
     Inclúe liñas de contexto (l.NNN comando) tras cada !.
     """
-    lines    = stderr.splitlines()
+    # Pandoc escríbea sempre; sen a causa non di nada
+    lines    = [line for line in stderr.splitlines() if line != 'Error producing PDF.']
     relevant = []
     for i, line in enumerate(lines):
         if (line.startswith('!') or 'Error' in line or 'error' in line
@@ -141,7 +154,8 @@ def _pandoc_warnings(stderr: str) -> list[str]:
     """Avisos [WARNING] de Pandoc, sen repetir e na orde en que aparecen."""
     warnings: list[str] = []
     for line in stderr.splitlines():
-        if line.startswith('[WARNING]') and not OVERFLOW_MARK.search(line):
+        if line.startswith('[WARNING]') and not (
+                OVERFLOW_MARK.search(line) or PANDOC_WORDS.search(line)):
             text = line.removeprefix('[WARNING]').strip()
             # Os dos nosos filtros traen diante a liña do guión de Lua
             text = re.sub(r'^Scripting warning at \S+ line \d+ column \d+:\s*', '', text)

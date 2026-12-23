@@ -1,12 +1,6 @@
 # Vega-Lite charts
 
-Install the optional dependency into the Python environment that runs md2pdf:
-
-```sh
-python -m pip install "vl-convert-python>=1.7,<2"
-```
-
-On Arch Linux, use a virtual environment when Python is system-managed; do not use `--break-system-packages`. The launcher must use that environment's Python. Alternatively, activate the environment and run `python md2pdf_runner.py`. On Windows, use the same `python`/`py` interpreter used for md2pdf.
+Charts are drawn by the Python library `vl-convert-python`, which [the installer](README.md#install-md2pdf) provides.
 
 Tested with `vl-convert-python 1.9.0.post1`. It requires neither Node.js nor a browser, and is checked only when a Vega-Lite block is encountered. The renderer uses [vl-convert](https://github.com/vega/vl-convert).
 

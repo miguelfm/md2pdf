@@ -52,7 +52,7 @@ class DiagramTests(unittest.TestCase):
             result, new, cached, errors = process_mermaid(source, 'lualatex')
         self.assertEqual(result, source)
         self.assertEqual((new, cached), (0, 0))
-        self.assertIn('`mmdc` non está instalado', errors[0])
+        self.assertIn('non se atopa `mmdc`. Para instalalo: ', errors[0])
 
     def test_fenced_attributes_are_recognised(self):
         source = '```{.mermaid #diagrama}\ngraph LR\nA-->B\n```'

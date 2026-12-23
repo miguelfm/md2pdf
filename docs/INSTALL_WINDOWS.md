@@ -4,70 +4,43 @@ This guide covers the PDF, HTML, and DOCX conversion environment on Windows 11. 
 
 ## Assisted installation
 
-The scripts live in [scripts/windows/](../scripts/windows/). They do not require a particular checkout path or directory name. Run the following commands from the cloned repository's root.
+Requirements: Windows 11, PowerShell, internet access, and an administrator account or its credentials. Nothing else has to be installed beforehand.
 
-Requirements: Windows 11, PowerShell, Chocolatey, and internet access. The scripts use winget for Pandoc and SumatraPDF when available, otherwise Chocolatey. TeX Live is installed through Chocolatey, and TeX packages through `tlmgr`. Python and Node.js are installed when missing from `PATH`. TeX Live can take considerable time and several GB of disk space.
-
-### Step 1: software and fonts, as administrator
-
-From a **normal PowerShell** in the repository root:
+Clone the repository, or download and extract its ZIP, wherever you like. From its root directory, in a **normal PowerShell**, not an elevated one:
 
 ```powershell
-$systemScript = (Resolve-Path .\scripts\windows\01-system.ps1).Path
-Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -File `"$systemScript`""
+powershell -ExecutionPolicy Bypass -File .\scripts\windows\02-user.ps1
 ```
 
-Accept Windows' UAC prompt, supplying administrator credentials if requested. A separate elevated PowerShell window runs the script and stays open for you to inspect the result. Wait for completion before step 2.
+If something is missing, Windows asks for permission once and a second window installs it for every account of the computer; TeX Live can take considerable time and several GB of disk space. Then the script goes on by itself:
 
-If the script reports that an administrator PowerShell is required, the terminal is not elevated. `-ExecutionPolicy Bypass` permits this script in that process; **it does not grant administrator privileges**. Use the `Start-Process ... -Verb RunAs` command above. No permanent execution-policy change or UAC disabling is needed.
+1. **Programs**, through [Chocolatey](https://chocolatey.org/), which is installed too if needed: Python, Pandoc, TeX Live, Graphviz, D2, Node.js, and SumatraPDF. Whatever your account can already use is left as it is.
+2. **TeX packages** through `tlmgr`, and the static **fonts** Source Sans 3, Source Serif 4, Source Code Pro, and JetBrains Mono from their official releases. md2pdf uses Source Code Pro for monospaced text; JetBrains Mono is there for your own configurations.
+3. **Mermaid CLI** through npm, for your account, with the browser that it uses.
+4. **md2pdf** itself, with `install-md2pdf.py`: it creates a private Python environment with the optional libraries, adds to your `PATH` what is missing from it, and converts [scripts/proba.md](../scripts/proba.md), which has one diagram of each kind, into PDF, DOCX, and HTML to check that everything works.
 
-Alternatively, open **Terminal (Admin)** from Windows+X, change into the checkout, and run:
+Open a new terminal afterwards. You can delete the downloaded repository: the installation does not depend on it.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\01-system.ps1
-```
+Add `-NoMermaid` to do without Node.js and Mermaid. Run the script again whenever you want: it only installs what is missing, so it also repairs an incomplete installation or one made with an older version of the scripts.
 
-The script installs dependencies and TeX packages, downloads official Adobe/JetBrains release ZIPs, and installs static Source Serif 4, Source Sans 3, Source Code Pro, and JetBrains Mono fonts for all users. What is already installed is not downloaded again. Downloads remain under `scripts/windows/fonts/`.
+### Which command to use in each terminal
 
-**Current font selection:** md2pdf uses Source Code Pro for monospaced text. JetBrains Mono is installed by the script too, but is not selected automatically by the current code.
+| Terminal | Command |
+|---|---|
+| PowerShell, `cmd`, `make`, scripts | `md2pdf`, or `md2pdf.cmd` where the extension is required |
+| Git Bash | `md2pdf`; `md2pdf.cmd` also works, except with file names that contain `&` |
 
-### Step 2: user configuration and checks, without administrator privileges
+The launchers are `%LOCALAPPDATA%\md2pdf\md2pdf.cmd` and, for Git Bash, `%LOCALAPPDATA%\md2pdf\bin\md2pdf`.
 
-Open a new **normal PowerShell under your usual account**, change into the checkout, and run:
+### If something fails
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\02-user.ps1 -WithMermaid
-```
-
-Omit `-WithMermaid` if you do not need Mermaid diagrams. The script:
-
-- Creates `scripts/windows/.venv/` and installs PyMuPDF, Pillow, PyYAML, vl-convert-python, and pypdf there.
-- Installs Mermaid CLI through npm when requested.
-- Sets `PYTHONUTF8=1` and adds required user PATH entries without copying the system PATH or duplicating existing entries.
-- Updates LuaLaTeX's font cache and checks all four font families.
-- Runs `install-md2pdf.py` with the virtual environment's interpreter, pinning it in `%LOCALAPPDATA%\md2pdf\md2pdf.cmd`.
-- Converts `scripts/windows/proba.md` into PDF, HTML, and DOCX, and checks that the PDF has pages and extractable text.
-
-This step rejects elevated terminals to avoid configuring the wrong account. Do not move or delete `.venv` after installation: the launcher depends on it. If you move the checkout, repeat step 2 in its new location. Downloads, the environment, and generated smoke documents are excluded by `scripts/windows/.gitignore`.
-
-### Verify and troubleshoot the scripts
-
-After both scripts finish successfully, open another terminal:
-
-```powershell
-md2pdf --help
-md2pdf document.md --lang en
-```
-
-The generated smoke outputs are `scripts/windows/proba.pdf`, `proba.html`, and `proba.docx`. Open the PDF and inspect its appearance as well.
-
-The final step-2 check opens the PDF with PyMuPDF, checks pages and the text `Windows`, and reports `PDF verificado: N paxinas` (the current script message is Galician). Python `-c` code uses single-quoted literals to survive Windows PowerShell quoting. Older revisions could lose double quotes and raise `SyntaxError: unterminated string literal` even after generating the documents. Update the checkout and repeat step 2 if you encounter that old error.
-
-Scripts stop on errors and can be rerun after correction. Reopen the terminal if a newly installed command is missing. Extra TeX detection searches `C:\texlive\*\bin\windows`; add a different installation's executable directory to PATH yourself.
-
-For download failures, check network/proxy access to GitHub, Chocolatey, and CTAN. If an official font archive changes structure and the script cannot locate static files, use the manual font steps below.
-
-D2 and Graphviz are not installed by these scripts; they are only needed for their respective diagram blocks.
+- The script ends with the list of what could not be installed, and md2pdf is installed anyway. Run it again to retry.
+- The output of the elevated window is kept in `%TEMP%\md2pdf-instalador\01-system.log`.
+- `Executa este script nun PowerShell normal`: the terminal is elevated. Open one that is not; the script asks for permission when it needs it.
+- Download failures: check network and proxy access to Chocolatey, GitHub, CTAN, npm, and PyPI.
+- Without administrator credentials, the programs cannot be installed. If Python and Pandoc are already there, md2pdf is installed with whatever is available.
+- `01-system.ps1` can also be run on its own, in an administrator PowerShell, for example to prepare a classroom computer for all its accounts. Each person then runs `02-user.ps1`.
+- TeX Live is frozen every spring. If yours is from a previous year, its packages come from the [TeX Live archive](https://www.tug.org/historic/).
 
 ## Manual installation
 
@@ -78,10 +51,15 @@ The following steps explain the components individually. They are an alternative
 In **PowerShell as Administrator**:
 
 ```powershell
-choco install pandoc vcredist140 python sumatrapdf -y
+choco install vcredist140 python graphviz d2 sumatrapdf -y
+choco install pandoc -y --install-arguments="ALLUSERS=1"
 ```
 
-`vcredist140` supplies the Visual C++ runtime used by the Python installation. SumatraPDF is useful for previewing because it can reload a regenerated PDF without holding a blocking file lock.
+`vcredist140` supplies the Visual C++ runtime used by the Python installation. `ALLUSERS=1` installs Pandoc for every account; otherwise only the administrator who installs it can use it. Graphviz and D2 draw their respective diagrams. SumatraPDF is useful for previewing because it can reload a regenerated PDF without holding a blocking file lock.
+
+Do not use the Python from the Microsoft Store: it keeps its files where other programs cannot see them, and the installer refuses it.
+
+If you prefer winget, `winget install Graphviz.Graphviz` leaves `dot` out of the `PATH`: the Graphviz installer does not add it. md2pdf looks for it in its usual directory, and `install-md2pdf.py` adds that directory to your `PATH`.
 
 ### 2. TeX Live
 
@@ -131,7 +109,7 @@ choco install nodejs-lts -y
 Reopen a normal terminal, then install the user-facing renderer:
 
 ```powershell
-npm install -g @mermaid-js/mermaid-cli
+npm install -g --allow-scripts=puppeteer @mermaid-js/mermaid-cli
 mmdc --version
 ```
 
@@ -195,17 +173,9 @@ cd C:\Users\YourUser\Projects\md2pdf
 python install-md2pdf.py
 ```
 
-Use the Python environment containing the optional libraries you intend to use. If files were downloaded individually with unwanted `.txt` extensions, restore their repository names before installing; cloning or extracting a repository ZIP avoids that problem.
+If the Python you use lacks any of the optional libraries, the installer creates a private environment with all of them in `%LOCALAPPDATA%\md2pdf\venv`. It also adds to the `PATH` of your account the launcher directories and those of Graphviz, TeX Live, and npm if they are missing. Use `--no-path` to leave the `PATH` alone, and `--check` to convert a sample document at the end.
 
-If prompted, add the launcher directory to the **current user's** PATH in a normal PowerShell:
-
-```powershell
-$userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
-$launcherPath = "$env:LOCALAPPDATA\md2pdf"
-if (($userPath -split ';') -notcontains $launcherPath) {
-    [Environment]::SetEnvironmentVariable("PATH", "$userPath;$launcherPath", "User")
-}
-```
+If files were downloaded individually with unwanted `.txt` extensions, restore their repository names before installing; cloning or extracting a repository ZIP avoids that problem.
 
 Reopen the terminal:
 
@@ -272,7 +242,7 @@ Cairo 1.18 in Graphviz for Windows stores the page of a diagram in a compressed 
 python install-md2pdf.py
 ```
 
-Install PyMuPDF in the launcher's interpreter (step 2 does) and the `pdfcrop` TeX package from an administrator PowerShell, so that diagrams are cropped as on Linux:
+The installer provides PyMuPDF. Install the `pdfcrop` TeX package from an administrator PowerShell, so that diagrams are cropped as on Linux:
 
 ```powershell
 tlmgr install pdfcrop
@@ -313,9 +283,15 @@ md2pdf stops a conversion after ten minutes. Change the limit with `--timeout`, 
 
 Check the reported command, document structure, and whether the expected preamble/filter assets are installed. Reinstall after updating the checkout. An unclosed source block can also cause misleading downstream LaTeX errors.
 
-### PowerShell cannot find `lualatex`, `tlmgr`, or another command
+### `md2pdf`, `dot`, `lualatex`, or another command is not found
 
-Reopen the terminal after installation. If needed, add the actual installation's executable directory to PATH; the scripts search `C:\texlive\*\bin\windows`.
+A terminal, or an editor such as VS Code, keeps the `PATH` it had when it was opened. Close it and open it again after installing something.
+
+md2pdf itself does not depend on that: it also reads the current `PATH` of the system and of your account, and looks for Graphviz, TeX Live, and npm programs in their usual directories. If it still reports that one is missing, run the installer again; it lists what it finds and how to install the rest:
+
+```powershell
+python install-md2pdf.py --check
+```
 
 ### `curl` rejects `-L`
 
@@ -357,6 +333,7 @@ tlmgr update --all
 | Package manager | `pacman` | Chocolatey / winget; `tlmgr` for TeX |
 | TeX | Distribution packages | TeX Live plus `tlmgr` |
 | Mermaid | `mermaid-cli` | Node.js plus npm Mermaid CLI |
+| Graphviz, D2 | `graphviz`, `d2` | Chocolatey `graphviz`, `d2` |
 | Fonts | System font packages | Static font files installed for all users |
 | Current code font | Source Code Pro | Source Code Pro |
 | Math font | `otf-stix` | `stix2-otf` |
@@ -371,11 +348,12 @@ The documented Windows workflow uses **TeX Live**, matching the project's tested
 
 ## Other renderers and validation
 
-D2 and Graphviz executables must be on PATH when used. Install optional Python components into the same environment used by the installer:
+The installer reports missing components and pins the Python interpreter in the launchers. Run it again after changing or removing that Python. See [DIAGRAMS.md](DIAGRAMS.md) for validation levels, caching, and strict mode, and [VEGA-LITE.md](VEGA-LITE.md) for chart data restrictions. Damaged cache entries are regenerated automatically.
+
+## Uninstall
 
 ```powershell
-python -m pip install PyMuPDF Pillow PyYAML "vl-convert-python>=1.7,<2"
-python install-md2pdf.py
+python install-md2pdf.py --remove
 ```
 
-The installer reports missing components and pins that interpreter in the `.cmd` launcher. Reinstall when changing Python. See [DIAGRAMS.md](DIAGRAMS.md) for validation levels, caching, and strict mode, and [VEGA-LITE.md](VEGA-LITE.md) for chart data restrictions. Damaged cache entries are regenerated automatically.
+It removes the program, its private Python environment, its cache, and its `PATH` entries. The programs installed through Chocolatey stay; remove those you do not need with `choco uninstall`.

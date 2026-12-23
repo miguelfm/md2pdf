@@ -141,6 +141,6 @@ class ReliabilityTests(unittest.TestCase):
             bin_dir = root / 'bin'
             bin_dir.mkdir()
             with redirect_stdout(io.StringIO()):
-                installer._make_linux_wrapper(bin_dir, root)
+                installer._make_linux_wrapper(bin_dir, root, sys.executable)
             result = subprocess.run([str(bin_dir/'md2pdf'), 'two words'], capture_output=True, text=True, check=True)
             self.assertEqual(result.stdout.splitlines(), [sys.executable, 'two words'])

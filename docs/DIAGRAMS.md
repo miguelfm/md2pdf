@@ -1,6 +1,6 @@
 # Configurable diagrams
 
-md2pdf supports Mermaid, D2, Graphviz, and Vega-Lite. `dot` and `graphviz` are aliases. The external renderers are optional and must be installed separately; their executables must be on `PATH`. See [VEGA-LITE.md](VEGA-LITE.md) for the Python-based chart renderer.
+md2pdf supports Mermaid, D2, Graphviz, and Vega-Lite. `dot` and `graphviz` are aliases. The external renderers are optional. The [Windows script](INSTALL_WINDOWS.md) installs them all; on Linux, [the installer](README.md#dependencies) says how. They are searched for in the `PATH` and, on Windows, also in their usual directories, because Graphviz does not add itself to it. See [VEGA-LITE.md](VEGA-LITE.md) for the Python-based chart renderer.
 
 ## Usage
 
@@ -43,11 +43,7 @@ An invalid value preserves the block as code and emits a warning. Arbitrary comm
 
 ## Document defaults
 
-Nested `diagrams:` YAML requires PyYAML:
-
-```sh
-python -m pip install PyYAML
-```
+Nested `diagrams:` YAML requires PyYAML, which the installer provides:
 
 ```yaml
 ---
@@ -108,14 +104,7 @@ Tests with fake renderers cover integration, commands, formats, failures, option
 
 ## Validation and readability
 
-Install optional checks into the same Python environment used for the installer:
-
-```sh
-python -m pip install PyMuPDF Pillow
-python install-md2pdf.py
-```
-
-These libraries are optional for existing installations. The installer also reports which renderers, libraries, and LaTeX packages are missing; it does not install them. Launchers use the interpreter selected at installation time. If that interpreter or virtual environment moves, rerun the installer with the intended Python.
+PyMuPDF, for PDF, and Pillow, for PNG, make the validation complete. [The installer](README.md#install-md2pdf) provides them.
 
 | Format | Validation |
 |---|---|

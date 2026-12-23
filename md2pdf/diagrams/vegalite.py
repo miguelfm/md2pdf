@@ -14,8 +14,6 @@ class VegaLiteRenderer(BaseRenderer):
     name = 'vega-lite'
     label = 'Vega-Lite'
     languages = ('vega-lite', 'vegalite')
-    missing = ('falta vl-convert-python. Instala no Python de md2pdf: '
-               'python -m pip install "vl-convert-python>=1.7,<2"')
     options = {
         'theme': frozenset({'carbong10', 'carbong100', 'carbong90', 'carbonwhite',
                             'dark', 'excel', 'fivethirtyeight', 'ggplot2',
@@ -27,6 +25,10 @@ class VegaLiteRenderer(BaseRenderer):
 
     def find_executable(self) -> str | None:
         return sys.executable if importlib.util.find_spec('vl_convert') else None
+
+    def missing(self) -> str:
+        return ('falta a biblioteca vl-convert-python; instálaa install-md2pdf.py, '
+                'ou pip no Python de md2pdf')
 
     def cache_tag(self) -> str:
         try:

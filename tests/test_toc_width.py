@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from md2pdf.config import _pandoc_version
 from md2pdf.converter import convert_one
 from md2pdf.engines.lualatex import _build_toc_width_header
 from md2pdf.metadata import _extract_md_metadata
@@ -198,6 +199,7 @@ class TocWidthPdfTests(unittest.TestCase):
             self.assertGreaterEqual(self.entry_gap(pdf[0], 'Introdución'), 5.7)
             self.assertNotIn('md2pdf TOC:', result.stderr)
 
+    @unittest.skipIf(_pandoc_version() < (3, 1, 11), 'Pandoc non reenvía os avisos de LaTeX')
     def test_vertical_math_falls_back_explicitly(self):
         text = '# Fórmula\n\n## Fracción $\\frac{1}{2}$\n\nTexto.\n'
         with tempfile.TemporaryDirectory() as directory:

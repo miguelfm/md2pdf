@@ -33,48 +33,39 @@ See the [project introduction](../README.md) for use cases and a short example. 
 
 Install Python and Pandoc for all three output engines. Pandoc 3.8 or later is recommended; md2pdf selects older compatibility flags when needed (`--highlight-style` before 3.8 and `--mathml` before 3.11). The three outputs have been checked with releases as old as 3.1.3.
 
+The easiest way to know what you need is to run the [installer](#install-md2pdf): it lists what is missing and prints the command that installs it on Arch, Debian, Ubuntu, Fedora, and their derivatives. These are the complete sets, checked on clean systems:
+
 ```sh
 # Arch Linux
-sudo pacman -S pandoc
+sudo pacman -S --needed pandoc-cli texlive-luatex texlive-latexextra \
+    texlive-fontsrecommended texlive-fontsextra texlive-langspanish texlive-binextra \
+    graphviz d2 mermaid-cli python-yaml python-pillow python-pymupdf python-vl-convert
 
-# Debian/Ubuntu
-sudo apt install pandoc
+# Debian 13, Ubuntu 24.04
+sudo apt install pandoc texlive-luatex texlive-latex-extra texlive-fonts-recommended \
+    texlive-fonts-extra texlive-lang-spanish texlive-extra-utils \
+    graphviz npm python3-venv
 
-# Windows
-winget install JohnMacFarlane.Pandoc
+# Fedora 45
+sudo dnf install pandoc-cli texlive-scheme-basic \
+    texlive-{attachfile2,booktabs,caption,embedfile,enumitem,float,fontawesome5,footnotehyper,framed,fvextra} \
+    texlive-{hyphen-english,hyphen-galician,hyphen-spanish,koma-script,lineno,lua-ul,luacolor,lualatex-math} \
+    texlive-{luatexbase,microtype,multirow,needspace,pdfcol,pdfcrop,polyglossia,ragged2e,setspace,stix2-otf} \
+    texlive-{tcolorbox,tikzfill,unicode-math,upquote,xurl} \
+    adobe-source-{sans,serif,code}-pro-fonts graphviz nodejs-npm
+
+# Mermaid and D2 on Debian, Ubuntu, and Fedora, without administrator rights
+npm install -g --prefix ~/.local --allow-scripts=puppeteer @mermaid-js/mermaid-cli
+curl -fsSL https://d2lang.com/install.sh | sh       # needs make; see https://d2lang.com/tour/install
 ```
 
-For **PDF**, install LuaLaTeX, the TeX packages used by the template, and the document fonts. The following is the Arch Linux dependency set used by this project; package names and distribution packaging can change:
+For **Windows**, follow [INSTALL_WINDOWS.md](INSTALL_WINDOWS.md): one script installs everything.
 
-```sh
-sudo pacman -S texlive texlive-latexextra texlive-fontsrecommended \
-               texlive-luatex texlive-binextra \
-               texlive-langspanish texlive-langenglish \
-               texlive-fontsextra
-sudo pacman -S adobe-source-sans-fonts adobe-source-serif-fonts \
-               adobe-source-code-pro-fonts otf-stix
-```
+For **HTML and DOCX**, Pandoc is enough: the TeX packages are only for PDF. The diagram tools are optional; install those you use. Do not use the D2 packaged by Fedora (0.6), which can no longer produce the PNG images that PDF and DOCX need.
 
-Source Sans 3 is the default body and heading font; Source Serif 4 is used with `--serif`, Source Code Pro for code, and STIX Two Math for equations. TeX font packages and system font registration are different: LuaLaTeX/luaotfload must be able to find the OpenType fonts. The current code selects Source Code Pro for monospaced text; installing JetBrains Mono alone does not make it the default.
+Source Sans 3 is the default body and heading font; Source Serif 4 is used with `--serif`, Source Code Pro for code, and STIX Two Math for equations. The TeX packages above include the previous versions of the first two, Source Sans Pro and Source Serif Pro, which md2pdf uses when it does not find the current ones. On Arch, `adobe-source-sans-fonts` and `adobe-source-serif-fonts` provide the latter.
 
-For **Windows**, follow [INSTALL_WINDOWS.md](INSTALL_WINDOWS.md), which includes assisted scripts and manual installation steps.
-
-For **HTML and DOCX**, LaTeX is not required. Optional renderers may have their own format-specific requirements.
-
-Install only the diagram tools you need:
-
-```sh
-# Arch Linux: external diagram executables
-sudo pacman -S mermaid-cli d2 graphviz
-
-# Mermaid on other systems with Node.js
-npm install -g @mermaid-js/mermaid-cli
-
-# Optional Python chart renderer and validation libraries
-python -m pip install PyMuPDF Pillow PyYAML 'vl-convert-python>=1.7,<2'
-```
-
-Use a virtual environment when Python is system-managed. PyYAML is needed for nested `diagrams:` settings. PyMuPDF and Pillow improve output validation; pypdf provides a PDF structural fallback. The installer reports missing programs, Python libraries, and LaTeX packages, but does not install them.
+The Python libraries are optional too. PyYAML is needed for nested `diagrams:` settings, vl-convert-python draws Vega-Lite charts, and PyMuPDF and Pillow validate the diagrams and measure their text. The installer takes care of them.
 
 ### Install md2pdf
 
@@ -84,23 +75,17 @@ Run from the repository root using the intended Python interpreter:
 python install-md2pdf.py
 ```
 
-On Linux, the launcher is installed at `~/.local/bin/md2pdf`; the package, templates, filters, and theme are copied to `~/.local/share/md2pdf/`. On Windows they are placed in `%LOCALAPPDATA%\md2pdf\`, with a `md2pdf.cmd` launcher.
+Add `--check` the first time: it converts [a sample document](../scripts/proba.md) with everything you have installed into the three formats, which is the best proof that the installation works.
 
-The launcher uses the Python interpreter selected during installation. Do not delete or move its virtual environment. If you move it or select a different Python, reinstall md2pdf.
+On Linux, the launcher is installed at `~/.local/bin/md2pdf`; the package, templates, filters, and theme are copied to `~/.local/share/md2pdf/`. On Windows they are placed in `%LOCALAPPDATA%\md2pdf\`, with the launchers `md2pdf.cmd` and, for Git Bash, `bin\md2pdf`. You can delete the repository after installing.
 
-Installed resources are read from the installed copy, not from your checkout. After changing source code or assets, rerun the installer. The new files are copied aside before replacing the old ones, so a failed update leaves the previous version working.
+The installer also:
 
-If necessary, add the Linux launcher directory to `PATH`:
+- Adds the launcher directory to your `PATH` if it is missing: in `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/conf.d/md2pdf.fish`, according to your shell; on Windows, in the variable of your account, together with the directories of Graphviz, TeX Live, and npm. Open a new terminal afterwards. `--no-path` prevents it.
+- Creates a private Python environment with all the optional libraries, in the `venv` directory of the installation, when the Python that runs it lacks any of them. That Python needs to be 3.10 or later. The launcher uses the one that has the libraries.
+- Reports missing programs, LaTeX packages, and fonts, and how to install them. It does not install them itself.
 
-```sh
-# Fish
-fish_add_path ~/.local/bin
-
-# Bash: add to ~/.bashrc; Zsh: add to ~/.zshrc
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-Reopen your terminal after persistent PATH changes. See the Windows guide for user-level PATH configuration.
+Installed resources are read from the installed copy, not from your checkout. After changing source code or assets, or after removing the Python that the launcher uses, rerun the installer. The new files are copied aside before replacing the old ones, so a failed update leaves the previous version working.
 
 ### Uninstall
 
@@ -108,7 +93,7 @@ Reopen your terminal after persistent PATH changes. See the Windows guide for us
 python install-md2pdf.py --remove
 ```
 
-This also removes the diagram cache. Files that do not belong to md2pdf stay in the data directory.
+This also removes the diagram cache, the private Python environment and, on Windows, the `PATH` entries. The line added to a Linux shell stays, because `~/.local/bin` is shared with other programs. Files that do not belong to md2pdf stay in the data directory.
 
 ### Run from a checkout
 

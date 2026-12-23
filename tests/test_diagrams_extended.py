@@ -139,8 +139,8 @@ class ExtendedTests(unittest.TestCase):
     def test_missing_program_is_reported_once(self):
         with patch('shutil.which', return_value=None):
             _, stats = process_diagrams('```d2\na\n```\n\n' * 3, 'lualatex')
-        self.assertEqual(stats.errors['d2'],
-                         ['3 diagramas sen debuxar: `d2` non está instalado'])
+        self.assertEqual(len(stats.errors['d2']), 1)
+        self.assertIn('3 diagramas sen debuxar: non se atopa `d2`', stats.errors['d2'][0])
 
     def test_errors_name_the_diagram(self):
         _, stats = process_diagrams(

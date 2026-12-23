@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..process import run as run_process
+from ..programs import install_commands
 from .base import (BOOLEAN, NUMBER, PNG_SCALE, BaseRenderer, RenderContext,
                    run_tool)
 from .common import TARGET_FONT_PT
@@ -41,8 +42,6 @@ class MermaidRenderer(BaseRenderer):
     label = 'Mermaid'
     languages = ('mermaid',)
     executable_names = ('mmdc', 'mmdc.cmd', 'mmdc.exe')
-    missing = ('`mmdc` non está instalado. Instala con: pacman -S mermaid-cli (Arch) '
-               'ou npm install -g @mermaid-js/mermaid-cli')
     options = {
         'theme': frozenset({'base', 'dark', 'default', 'forest', 'neutral', 'neo',
                             'neo-dark', 'redux', 'redux-dark', 'redux-color',
@@ -80,6 +79,9 @@ class MermaidRenderer(BaseRenderer):
         if pdf_fit and '--pdfFit' in error and 'unknown option' in error:
             # Rede de seguridade se a axuda mentía ou non se puido ler
             error = run_tool(command, context, env=env)
+        if 'Could not find' in error and 'puppeteer' in error:
+            return ('falta o navegador co que debuxa mmdc. Instálao con: '
+                    + ' e '.join(install_commands('mmdc')))
         return f'mmdc {error}' if error else ''
 
 
@@ -88,7 +90,6 @@ class D2Renderer(BaseRenderer):
     label = 'D2'
     languages = ('d2',)
     executable_names = ('d2', 'd2.exe')
-    missing = '`d2` non está instalado'
     options = {
         'layout': frozenset({'dagre', 'elk', 'tala'}),
         'theme': NUMBER, 'dark-theme': NUMBER, 'pad': NUMBER, 'sketch': BOOLEAN,
@@ -116,6 +117,9 @@ class D2Renderer(BaseRenderer):
         # Pola entrada estándar, as importacións relativas búscanse no cartafol
         # do documento sen ter que escribir nada nel.
         error = run_tool([*command, '-', str(output_path)], context, input=content)
+        if 'Playwright' in error:
+            return ('esta versión de d2 precisa baixar Playwright para facer PNG; '
+                    f'actualízaa: {" e ".join(install_commands("d2"))}')
         return f'd2 {error}' if error else ''
 
 
@@ -124,7 +128,6 @@ class GraphvizRenderer(BaseRenderer):
     label = 'Graphviz'
     languages = ('dot', 'graphviz')
     executable_names = ('dot', 'dot.exe')
-    missing = '`dot` non está instalado'
     options = {
         'layout': frozenset({'dot', 'neato', 'fdp', 'sfdp', 'circo', 'twopi',
                              'osage', 'patchwork'}),

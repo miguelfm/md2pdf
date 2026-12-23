@@ -39,15 +39,23 @@ IMS is a packaging layer over HTML, rather than a separate rendering engine.
 
 Clone the repository, or download and extract its ZIP, then open a terminal in its root directory. This project uses the included installer; it is not installed with `pip install md2pdf`.
 
-1. Install **Python** and **Pandoc**. Pandoc 3.8 or later is recommended.
-2. For **PDF**, also install LuaLaTeX and the required TeX packages and fonts. See the [Linux dependency instructions](docs/README.md#dependencies) or the [Windows installation guide](docs/INSTALL_WINDOWS.md).
-3. Install md2pdf with the Python interpreter you want its launcher to use:
+**Windows 11:** one script installs md2pdf and everything it needs. In a normal PowerShell:
 
-```sh
-python install-md2pdf.py
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\windows\02-user.ps1
 ```
 
-The installer copies the application and its assets into your user directories. It reports missing dependencies but does not install them. Add the launcher directory to `PATH` if prompted, then reopen your terminal.
+See the [Windows installation guide](docs/INSTALL_WINDOWS.md) for what it does and for the manual steps.
+
+**Linux:** run the installer with Python 3.10 or later:
+
+```sh
+python3 install-md2pdf.py --check
+```
+
+It copies the application into your user directories, adds it to your `PATH`, and lists what else you need, with the command that installs it on your distribution: Pandoc; LuaLaTeX with its packages and fonts, for PDF; and the diagram tools you want. Run it again after installing them. The [dependency sets](docs/README.md#dependencies) are also in the documentation.
+
+Then open a new terminal:
 
 ```sh
 # PDF, with English document language

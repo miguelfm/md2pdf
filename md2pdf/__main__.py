@@ -21,6 +21,7 @@ from .converter import ENGINE_LABELS, ConversionOptions, collect_files
 from .diagrams.processor import MAX_WORKERS
 from .ims import build_ims_package
 from .process import exit_on_signals
+from .programs import extend_path
 
 _EPILOG = """\
 Exemplos:
@@ -260,6 +261,7 @@ def main() -> None:
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(errors='replace', line_buffering=True)
     exit_on_signals()
+    extend_path()
     parser = _build_parser()
     args = parser.parse_args()
     try:

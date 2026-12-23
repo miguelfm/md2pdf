@@ -13,6 +13,7 @@ from unittest import mock
 from md2pdf import config
 from md2pdf.converter import _pandoc_warnings
 from md2pdf.diagrams import renderers
+from md2pdf.diagrams.base import RenderContext
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -112,6 +113,9 @@ class PandocWarningTests(unittest.TestCase):
             'This is LuaHBTeX, Version 1.24.0\n'
             '[WARNING] Could not fetch resource imaxe.png\n'
             '[WARNING] Could not fetch resource imaxe.png\n'
+            # O que di Pandoc 3.1 en galego; esas palabras póñeas md2pdf
+            '[WARNING] Could not load translations for gl\n'
+            '[WARNING] The term Table has no translation defined.\n'
         )
         self.assertEqual(_pandoc_warnings(stderr), [
             'Deprecated: --highlight-style. Use --syntax-highlighting instead.',
@@ -120,6 +124,21 @@ class PandocWarningTests(unittest.TestCase):
 
     def test_no_warnings(self):
         self.assertEqual(_pandoc_warnings('Output written on x.pdf\n'), [])
+
+
+class InstalledFontTests(unittest.TestCase):
+    def installed(self, stdout: str, stderr: str = '') -> bool:
+        completed = subprocess.CompletedProcess([], 0, stdout=stdout, stderr=stderr)
+        with mock.patch.object(config.subprocess, 'run', return_value=completed):
+            return config._font_installed('Source Sans 3')
+
+    def test_reads_what_luaotfload_tool_says(self):
+        self.assertTrue(self.installed('luaotfload | resolve : Font "Source Sans 3" found!\n'))
+        self.assertFalse(self.installed('luaotfload | resolve : Cannot find "Source Sans 3".\n'))
+
+    def test_silence_is_not_a_missing_font(self):
+        # Así responde en Windows se a ruta do perfil leva tiles
+        self.assertTrue(self.installed(''))
 
 
 @unittest.skipUnless(shutil.which('pandoc'), 'pandoc non está instalado')
@@ -155,6 +174,17 @@ class MermaidPdfFitTests(unittest.TestCase):
     def test_mmdc_12_drops_pdf_fit(self):
         with self.with_help('  --pdf-paper-format <format>   If set, output a PDF...\n'):
             self.assertFalse(renderers._mmdc_supports_pdf_fit('mmdc'))
+
+    def test_missing_browser_says_how_to_install_it(self):
+        # npm 12 instala mmdc sen descargar o navegador
+        problem = ('Error: Could not find chrome-headless-shell (ver. 131.0.6778.204). This can '
+                   'occur if either\n 2. your cache path is incorrectly configured (/x/puppeteer).')
+        with tempfile.TemporaryDirectory() as directory, self.with_help(''), \
+                mock.patch.object(renderers, 'run_tool', return_value=problem):
+            context = RenderContext('svg', {}, None, None)
+            error = renderers.MermaidRenderer().render(
+                'mmdc', context, 'flowchart LR\n  a --> b\n', Path(directory) / 'diagram.svg')
+        self.assertIn('falta o navegador co que debuxa mmdc. Instálao con: ', error)
 
     def test_unreadable_help_tries_pdf_fit(self):
         with mock.patch.object(renderers, 'run_process', side_effect=OSError):

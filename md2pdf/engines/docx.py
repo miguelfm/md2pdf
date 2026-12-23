@@ -44,6 +44,7 @@ def build_docx_cmd(
                        if callouts or name != 'callouts-docx.lua')
     cmd += metadata_args(filter_options or {})
     # O idioma decide o corrector ortográfico que usa Word
-    cmd += metadata_args({'lang': lang, **{
+    # Sen toc-title, Pandoc pon en inglés o título do índice: non o ten en galego
+    cmd += metadata_args({'lang': lang, 'toc-title': 'Índice', **{
         key: meta.get(key) for key in ('title', 'author', 'subject', 'keywords')}})
     return cmd

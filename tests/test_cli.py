@@ -56,6 +56,17 @@ class CliTests(unittest.TestCase):
         self.assertEqual({path.stem for path in self.root.glob('*.html')},
                          set(names) - {'d3'})
 
+    def test_wildcards_that_the_terminal_does_not_expand(self):
+        # Como chegan en Windows desde PowerShell e cmd
+        for name in ('U1A10.md', 'U1A2.md', 'outro.txt', '[notas] 1.md'):
+            self.write(name)
+        result = self.run_cli('U*.md', '[notas]*', 'nada*.md', '-e', 'html')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        starts = [line.split('📄 ')[1].split(' →')[0]
+                  for line in result.stdout.splitlines() if '📄' in line]
+        self.assertEqual(starts, ['U1A2.md', 'U1A10.md', '[notas] 1.md'])
+        self.assertIn('nada*.md non existe', result.stderr)
+
     def test_natural_order_and_ignored_files(self):
         for name in ('U1A10', 'U1A2'):
             self.write(f'{name}.md')
