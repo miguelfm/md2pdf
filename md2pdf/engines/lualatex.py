@@ -16,6 +16,7 @@ from .common import filter_args, highlight_args, metadata_args, structure_args
 # LaTeX en bruto dentro do texto van antes de small-table.lua, que converte as
 # táboas enteiras: o que non estea resolto daquela pérdese.
 FILTERS = (
+    'locale.lua',             # en Windows, que lower() non estrague os acentos
     'term-pairs.lua',         # listas «termo: explicación» → definicións
     'raw-html.lua',           # <br> → salto de liña; avisa do HTML que se perde
     'emoji.lua',              # emojis → iconas

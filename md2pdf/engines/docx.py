@@ -4,6 +4,7 @@ from ..assets import _find_asset
 from .common import filter_args, highlight_args, metadata_args, structure_args
 
 FILTERS = (
+    'locale.lua',             # en Windows, que lower() non estrague os acentos
     'term-pairs.lua',         # listas «termo: explicación» → definicións
     'raw-html.lua',           # <br> → salto de liña; avisa do HTML que se perde
     'figure-captions.lua',    # numeración e referencias @fig: @tbl:

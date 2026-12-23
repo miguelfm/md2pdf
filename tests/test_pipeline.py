@@ -11,6 +11,7 @@ from pathlib import Path
 
 from md2pdf.config import CALLOUT_BLOCKQUOTE_TYPES, _pandoc_version
 from md2pdf.converter import convert_one
+from md2pdf.engines import docx, html, lualatex
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = {'lualatex': ROOT / 'md2pdf.latex', 'html': ROOT / 'md2pdf.html', 'docx': None}
@@ -136,6 +137,27 @@ class OtherFormatsTests(PipelineCase):
         html = path.read_text(encoding='utf-8')
         self.assertIn('content="Un &quot;tema&quot; &amp; &lt;outro&gt;"', html)
         self.assertIn('content="a, b &quot;c&quot;"', html)
+
+    def test_filters_do_not_depend_on_the_system_encoding(self):
+        # En Windows, lower() estragaba «Táboa». A ruta tamén pode levar acentos
+        directory = self.root / 'Núñez'
+        directory.mkdir()
+        probe = directory / 'proba.lua'
+        probe.write_text("""
+            local changed = 0
+            for byte = 128, 255 do
+              local char = string.char(byte)
+              if char:lower() ~= char or char:find('[%w%s%p]') then changed = changed + 1 end
+            end
+            io.stderr:write(changed)
+            """, encoding='utf-8')
+        for engine in (lualatex, docx, html):
+            with self.subTest(engine.__name__):
+                self.assertEqual(engine.FILTERS[0], 'locale.lua')
+                first = shutil.copy(ROOT / engine.FILTERS[0], directory)
+                result = subprocess.run(['pandoc', '-t', 'native', '-L', first, '-L', probe],
+                                        input=b'', capture_output=True)
+                self.assertEqual((result.returncode, result.stderr), (0, b'0'))
 
     def test_every_callout_name_works_in_the_three_formats(self):
         names = sorted({*CALLOUT_BLOCKQUOTE_TYPES.values(), 'nota', 'atención', 'Atención',

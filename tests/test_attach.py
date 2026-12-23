@@ -34,8 +34,8 @@ class AttachFilterTests(unittest.TestCase):
     def pandoc(self, markdown, target='latex'):
         return subprocess.run(
             ['pandoc', '-f', 'markdown', '-t', target,
-             f'--lua-filter={ROOT / "attach.lua"}'],
-            input=markdown, capture_output=True, text=True, cwd=self.dir)
+             '-L', ROOT / 'locale.lua', '-L', ROOT / 'attach.lua'],
+            input=markdown, capture_output=True, encoding='utf-8', cwd=self.dir)
 
     def test_latex_uses_basename_and_text_type(self):
         result = self.pandoc(
@@ -79,14 +79,14 @@ class AttachFilterTests(unittest.TestCase):
         self.assertIn('non existe o ficheiro adxunto code/A8/Missing.java',
                       result.stderr)
 
-    def test_names_with_spaces(self):
-        (self.dir / 'o meu.java').write_text(SOURCE)
-        for target in ('<o meu.java>', 'o%20meu.java'):
+    def test_names_with_spaces_and_accents(self):
+        (self.dir / 'o código.java').write_text(SOURCE)
+        for target in ('<o código.java>', 'o%20c%C3%B3digo.java'):
             result = self.pandoc(f'[x]({target}){{.attach}}')
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('desc={o meu.java}]{o meu.java}', result.stdout)
-        self.assertIn('download="o meu.java"',
-                      self.pandoc('[x](<o meu.java>){.attach}', 'html').stdout)
+            self.assertIn('desc={o código.java}]{o código.java}', result.stdout)
+        self.assertIn('download="o código.java"',
+                      self.pandoc('[x](<o código.java>){.attach}', 'html').stdout)
 
     def test_names_latex_cannot_open_are_explained(self):
         for name in ('a#b.java', 'a%b.java', 'a~b.java'):

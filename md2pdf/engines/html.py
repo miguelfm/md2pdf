@@ -8,6 +8,7 @@ from ..config import _pandoc_math_flag
 from .common import filter_args, highlight_args, metadata_args, structure_args
 
 FILTERS = (
+    'locale.lua',             # en Windows, que lower() non estrague os acentos
     'term-pairs.lua',         # listas «termo: explicación» → definicións
     'raw-html.lua',           # avisa das etiquetas que non son HTML
     'figure-captions.lua',    # numeración e referencias @fig: @tbl:

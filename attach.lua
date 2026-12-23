@@ -31,6 +31,8 @@ local function basename(target)
 end
 
 local function exists(path)
+  -- Desde Pandoc 3.7.1. En Windows, io.open non atopa as rutas con acentos
+  if pandoc.path.exists then return pandoc.path.exists(path, 'file') end
   local file = io.open(path, 'rb')
   if file then file:close() end
   return file ~= nil
