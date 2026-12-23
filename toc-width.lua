@@ -156,6 +156,8 @@ function M.measure(head,entry)
   local last=rows[#rows]
   local gap=last.page_left<math.huge and last.right>-math.huge and last.page_left-last.right or -1
   local value={lines=#rows,gap=gap,text=table.concat(texts,'|'),breaks=breaks}
+  -- O que ocupa como mínimo sen pasar a outra liña
+  if #rows==1 then value.needs=last.right+M.gap+last.page_right-last.page_left end
   if M.current.entries[entry] then reject('nested entry paragraphs') end
   M.current.entries[entry]=value
   if unsupported then reject('unsupported entry content') end
@@ -225,6 +227,15 @@ function M.try_cached()
   return false
 end
 function M.grid_width(index) return tex.sp(tostring(index/2)..'mm') end
+-- Unha entrada que cabe nunha liña ten que seguir cabendo: non fai falta probar
+-- anchos menores. O 5 % é marxe para microtype, que pode encoller a letra.
+function M.grid_start()
+  local needs=0
+  for _,entry in pairs(M.baseline) do
+    if not entry.extra then needs=math.max(needs,entry.needs or 0) end
+  end
+  return math.max(1,math.floor(0.95*needs/tex.sp('0.5mm')))
+end
 function M.grid_steps() return math.floor(M.reference/tex.sp('0.5mm')) end
 
 function M.choose()

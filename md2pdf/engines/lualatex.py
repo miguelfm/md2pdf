@@ -56,18 +56,21 @@ def _tex_escape(text: str) -> str:
     return text.translate(_TEX_SPECIAL)
 
 
-def _build_toc_width_header() -> str | None:
-    """LaTeX que axusta o ancho do índice, coa ruta do seu guión de Lua.
+def _lua_path(name: str) -> str:
+    """Ruta dun guión de Lua para LaTeX, ou '' se non está instalado.
 
-    A ruta vai en hexadecimal para que TeX non interprete os seus caracteres.
+    Vai en hexadecimal para que TeX non interprete os seus caracteres.
     """
-    header = _find_asset('toc-width.tex')
-    script = _find_asset('toc-width.lua')
+    script = _find_asset(name)
+    return script.resolve().as_posix().encode('utf-8').hex() if script else ''
+
+
+def _build_toc_width_header() -> str | None:
+    """LaTeX que axusta o ancho do índice, coa ruta do seu guión de Lua."""
+    header, script = _find_asset('toc-width.tex'), _lua_path('toc-width.lua')
     if not header or not script:
         return None
-    encoded_path = script.resolve().as_posix().encode('utf-8').hex()
-    text = header.read_text(encoding='utf-8')
-    return text.replace('@MD2PDF_TOC_LUA_HEX@', encoded_path)
+    return header.read_text(encoding='utf-8').replace('@MD2PDF_TOC_LUA_HEX@', script)
 
 
 # ── Título e rótulo de actividade ─────────────────────────────
@@ -247,6 +250,9 @@ def build_lualatex_cmd(
         '-V', 'linkcolor=' + (link_color or 'blue!60!black'),
         '-V', 'urlcolor=' + (link_color or 'blue!70!black'),
     ]
+    if Path(output_path).suffix.lower() != '.tex':
+        # Un .tex pode cambiar entre unha compilación e a seguinte
+        cmd += ['-V', f'passes-lua={_lua_path("latex-passes.lua")}']
 
     def include(option: str, name: str, content: str) -> None:
         path = Path(work_dir) / name

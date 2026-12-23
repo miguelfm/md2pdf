@@ -71,6 +71,9 @@
 \newcommand*\mdpdfTocTrial[1]{%
   \global\mdpdfTocEntries=0
   \directlua{mdpdf_toc.begin_candidate(\number\mdpdfTocWidth,'#1')}%
+  % O título do índice leva áncora desde KOMA-Script 3.49.3: se os intentos
+  % avanzasen o contador, as seguintes cambiarían de nome en cada pasada.
+  \edef\mdpdfTocAnchors{\the\Hy@linkcounter}%
   \setbox\mdpdfTocBox=\vbox{%
     \hsize=\mdpdfTocBodyWidth\linewidth=\hsize
     \@fileswfalse\let\BeforeClosingMainAux\@gobble
@@ -78,6 +81,7 @@
     \let\contentsline\mdpdfTocEntry
     \mdpdfTocContents
   }%
+  \global\Hy@linkcounter=\mdpdfTocAnchors\relax
   \ifmdpdfTocMeasure\directlua{mdpdf_toc.end_candidate(\number\mdpdfTocEntries)}\fi
 }
 
@@ -110,7 +114,7 @@
                 \ifnum\directlua{tex.sprint(mdpdf_toc.try_cached() and 1 or 0)}=1
                   \mdpdfTocTrial{search}%
                 \fi
-                \mdpdfTocIndex=1
+                \mdpdfTocIndex=\directlua{tex.sprint(mdpdf_toc.grid_start())}\relax
                 \mdpdfTocSteps=\directlua{tex.sprint(mdpdf_toc.grid_steps())}\relax
                 \loop\ifnum\mdpdfTocIndex<\numexpr\mdpdfTocSteps+1\relax
                   \ifnum\mdpdfTocSolved=0

@@ -10,6 +10,12 @@
 %   header-includes (inxectado con -H)
 %   include-before  (inxectado con -B)
 %   include-after   (inxectado con -A)
+%   passes-lua (ruta de latex-passes.lua, en hexadecimal)
+
+$if(passes-lua)$
+% Só aforra tempo: se falla, a pasada faise igual
+\directlua{pcall(dofile, (('$passes-lua$'):gsub('..', function(s) return string.char(tonumber(s,16)) end)))}
+$endif$
 
 % no-math ten que pasarse antes: en instalacións TeX antigas polyglossia carga
 % fontspec pola súa conta e despois \usepackage[no-math]{fontspec} daría

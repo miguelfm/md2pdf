@@ -16,7 +16,7 @@ from .programs import install_commands
 # Os filtros non van aquí: decláraos cada motor na súa lista FILTERS
 _BASE_ASSETS = (
     'md2pdf.latex', 'md2pdf-preamble.tex', 'md2pdf-print.tex', 'md2pdf-night.tex',
-    'toc-width.tex', 'toc-width.lua', 'md2pdf.html', 'md2pdf.css',
+    'latex-passes.lua', 'toc-width.tex', 'toc-width.lua', 'md2pdf.html', 'md2pdf.css',
     'drake-jb.theme', 'javadoc.xml',
 )
 

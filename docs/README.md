@@ -594,7 +594,9 @@ Each file is also listed once among the document's attachments, for viewers that
 
 ### PDF / LuaLaTeX
 
-The default output uses a project-owned KOMA-Script template and preamble: body typography, table layout, code blocks, vector FontAwesome5 icons, footnotes, and STIX Two Math equations. Compilation time depends on the document, fonts, diagrams, and TeX environment; previous short-document runs typically took several seconds.
+The default output uses a project-owned KOMA-Script template and preamble: body typography, table layout, code blocks, vector FontAwesome5 icons, footnotes, and STIX Two Math equations. Nearly all the conversion time is LuaLaTeX: several seconds for a few pages.
+
+With a table of contents, Pandoc always runs LuaLaTeX three times. The third run only matters if the second one changed the auxiliary files (table of contents, references). `latex-passes.lua` compares them: when they have not changed, the PDF is already final, so the run ends at once and repeats the messages of the previous one, which is where Pandoc reads its warnings.
 
 ### DOCX
 
@@ -697,7 +699,7 @@ Standalone small tables retain the simpler rows-plus-five reservation, without e
 
 ### Table-of-contents width
 
-PDF output fits the table of contents to the narrowest tested width that preserves each entry's line count and existing hyphenation points. It measures the actual KOMA-Script paragraphs, fonts, indentation, and page numbers. The reference width is 80% of the text area; candidates are spaced 0.5 mm apart. The line carrying a page number must leave at least 1.25 em between the title and the first digit. Earlier lines retain the style's right-hand reservation.
+PDF output fits the table of contents to the narrowest tested width that preserves each entry's line count and existing hyphenation points. It measures the actual KOMA-Script paragraphs, fonts, indentation, and page numbers. The reference width is 80% of the text area; candidates are spaced 0.5 mm apart, starting just below the smallest width that keeps every one-line entry on one line. The line carrying a page number must leave at least 1.25 em between the title and the first digit. Earlier lines retain the style's right-hand reservation.
 
 At the reference width, an entry whose last line would leave less than that gap may take one more line instead; at every other width, the extra line is rejected. Entry text is ragged-right, and while the TOC is typeset a `pre_linebreak_filter` applies three rules to the title:
 
@@ -788,6 +790,7 @@ md2pdf/
 ├── md2pdf-print.tex           Print palette, loaded after the preamble
 ├── md2pdf-night.tex           Warm palette, loaded after the preamble
 ├── toc-width.tex, .lua        Automatic width of the PDF table of contents
+├── latex-passes.lua           Skips the LaTeX runs that would change nothing
 ├── md2pdf.html                Pandoc HTML5 template
 ├── md2pdf.css                 Responsive HTML, night, and print styling
 ├── drake-jb.theme             Syntax highlighting theme
@@ -863,6 +866,19 @@ To experiment with native color emoji, customize `ICONS` in `emoji.lua` and conf
 An early nested Python → Pandoc → Lua → mmdc → Chromium pipeline could hang while Chromium inherited file descriptors and waited for input. Python subprocess control allows explicit `stdin=DEVNULL`, controlled environment, and timeouts. Mermaid's Puppeteer configuration uses `--no-sandbox` for environments where Chromium's sandbox is unavailable; documents must therefore be trusted.
 
 Preprocessing produces ordinary Markdown images with explicit sizes. Pandoc then receives standard image content, avoiding renderer subprocesses inside Lua filters.
+
+### Where the time goes
+
+Measured on a desktop PC with TeX Live 2026 and the diagrams already cached:
+
+| Output | Total | LuaLaTeX | Lua filters | Python | Rest of Pandoc |
+|---|--:|--:|--:|--:|--:|
+| PDF, 16 pages | 6.2 s | 5.7 s | 0.09 s | 0.36 s | 0.04 s |
+| PDF, 51 pages | 8.9 s | 8.1 s | 0.58 s | 0.08 s | 0.08 s |
+| HTML, same text as the 51 pages | 0.37 s | – | 0.15 s | 0.08 s | 0.13 s |
+| DOCX, same text | 0.43 s | – | 0.25 s | 0.08 s | 0.10 s |
+
+A rewrite in a compiled language such as Rust could only speed up the filters and the Python code: a few tenths of a second per document, in exchange for a second toolchain and a binary to distribute for each system. For PDF, what counts is the number of LaTeX runs and what each one does, which is why the redundant third run is skipped and the table of contents is measured from its smallest possible width. For many documents, use `--jobs`.
 
 ## Customization
 
