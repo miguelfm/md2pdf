@@ -107,11 +107,13 @@ class KeepCodeTests(unittest.TestCase):
 
     def test_engine_filter_order(self):
         # Usar os activos da fonte, independentemente da instalación local.
-        with patch('md2pdf.assets.INSTALL_DIR', ROOT):
+        with (patch('md2pdf.assets.INSTALL_DIR', ROOT),
+              tempfile.TemporaryDirectory() as directory):
             cmd = build_lualatex_cmd(
                 tmp_path='in.md', output_path='out.pdf', template=ROOT / 'md2pdf.latex',
                 toc=False, toc_depth=3, section_numbering='', lang='gl',
                 papersize='a4', highlight='auto', filter_options={'code-keep-lines': '0'},
+                work_dir=directory,
             )
         filters = [Path(cmd[i + 1]).name for i, arg in enumerate(cmd) if arg == '--lua-filter']
         names = ['terminal-blocks.lua', 'compact-code.lua', 'keep-code.lua', 'hl-lines.lua']

@@ -73,7 +73,7 @@ class ProportionalCompactTests(unittest.TestCase):
                     tmp_path=str(source), output_path=str(output),
                     template=ROOT / 'md2pdf.latex', toc=False, toc_depth=3,
                     section_numbering='', lang='gl', papersize='a4',
-                    highlight=str(ROOT / 'drake-jb.theme'),
+                    highlight=str(ROOT / 'drake-jb.theme'), work_dir=directory,
                 )
             result = subprocess.run(command, capture_output=True, text=True,
                                     cwd=ROOT, timeout=180)

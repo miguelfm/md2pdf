@@ -5,7 +5,6 @@ Inclúe os fragmentos de LaTeX que dependen dos metadatos: a portada, o rótulo 
 actividade e o título. O resto do LaTeX está en ficheiros .tex.
 """
 
-import tempfile
 from pathlib import Path
 
 from ..assets import _find_asset, _find_preamble, require_asset
@@ -195,6 +194,7 @@ def build_lualatex_cmd(
     papersize: str,
     highlight: str,
     *,
+    work_dir: Path | str,
     callouts: bool = True,
     titlepage: bool = False,
     plain: bool = False,
@@ -205,13 +205,12 @@ def build_lualatex_cmd(
     toc_auto_width: bool = True,
     meta: dict[str, str] | None = None,
     filter_options: dict[str, str] | None = None,
-    work_dir: Path | str | None = None,
     **_unused,
 ) -> list[str]:
     """Constrúe o comando Pandoc para LuaLaTeX con template propio.
 
     Os fragmentos de LaTeX que precisan un ficheiro escríbense en `work_dir`,
-    que borra quen chama; sen el, créase un cartafol temporal.
+    que borra quen chama.
     """
     meta = meta or {}
     body_font = 'serif' if serif else 'sans'
@@ -250,9 +249,7 @@ def build_lualatex_cmd(
     ]
 
     def include(option: str, name: str, content: str) -> None:
-        nonlocal work_dir
-        work_dir = Path(work_dir or tempfile.mkdtemp(prefix='md2pdf-'))
-        path = work_dir / name
+        path = Path(work_dir) / name
         path.write_text(content, encoding='utf-8')
         cmd.extend([option, str(path)])
 

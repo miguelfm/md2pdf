@@ -200,11 +200,12 @@ class KeepWithNextTests(unittest.TestCase):
             self.assertEqual(archive.read('word/document.xml'), with_filter)
 
     def test_engine_filter_order(self):
-        with patch('md2pdf.assets.INSTALL_DIR', ROOT):
+        with (patch('md2pdf.assets.INSTALL_DIR', ROOT),
+              tempfile.TemporaryDirectory() as directory):
             cmd = build_lualatex_cmd(
                 tmp_path='in.md', output_path='out.pdf', template=ROOT / 'md2pdf.latex',
                 toc=False, toc_depth=3, section_numbering='', lang='gl',
-                papersize='a4', highlight='auto',
+                papersize='a4', highlight='auto', work_dir=directory,
             )
         filters = [Path(cmd[i + 1]).name for i, arg in enumerate(cmd) if arg == '--lua-filter']
         names = ['small-table.lua', 'keep-with-next.lua', 'callouts.lua', 'keep-code.lua']
@@ -215,11 +216,12 @@ class KeepWithNextTests(unittest.TestCase):
         from md2pdf.metadata import _extract_md_metadata
         meta = _extract_md_metadata('---\nkeep-with-next: false # sen reserva\n---\n\nTexto\n')
         self.assertEqual(meta['keep-with-next'], 'false')
-        with patch('md2pdf.assets.INSTALL_DIR', ROOT):
+        with (patch('md2pdf.assets.INSTALL_DIR', ROOT),
+              tempfile.TemporaryDirectory() as directory):
             cmd = build_lualatex_cmd(
                 tmp_path='in.md', output_path='out.pdf', template=ROOT / 'md2pdf.latex',
                 toc=False, toc_depth=3, section_numbering='', lang='gl',
-                papersize='a4', highlight='auto', filter_options=meta,
+                papersize='a4', highlight='auto', filter_options=meta, work_dir=directory,
             )
         self.assertIn('keep-with-next=false', cmd)
         self.assertNotIn('keep-with-next=false', ' '.join(cmd).replace(
@@ -245,7 +247,7 @@ class KeepWithNextTests(unittest.TestCase):
                         tmp_path=str(source), output_path=str(output),
                         template=ROOT / 'md2pdf.latex', toc=False, toc_depth=3,
                         section_numbering='', lang='gl', papersize='a4',
-                        highlight=str(ROOT / 'drake-jb.theme'),
+                        highlight=str(ROOT / 'drake-jb.theme'), work_dir=directory,
                     )
                 result = subprocess.run(command, capture_output=True, text=True,
                                         cwd=ROOT, timeout=180)
@@ -297,7 +299,7 @@ class KeepWithNextPdfTests(unittest.TestCase):
                     tmp_path=str(source), output_path=str(output),
                     template=ROOT / 'md2pdf.latex', toc=False, toc_depth=3,
                     section_numbering='', lang='gl', papersize='a4',
-                    highlight=str(ROOT / 'drake-jb.theme'),
+                    highlight=str(ROOT / 'drake-jb.theme'), work_dir=directory,
                 )
             result = subprocess.run(cmd, cwd=ROOT, capture_output=True,
                                     text=True, timeout=180)
