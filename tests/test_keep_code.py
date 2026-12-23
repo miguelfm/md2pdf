@@ -111,7 +111,7 @@ class KeepCodeTests(unittest.TestCase):
             cmd = build_lualatex_cmd(
                 tmp_path='in.md', output_path='out.pdf', template=ROOT / 'md2pdf.latex',
                 toc=False, toc_depth=3, section_numbering='', lang='gl',
-                papersize='a4', highlight='auto', code_keep_lines='0 # desactivar',
+                papersize='a4', highlight='auto', filter_options={'code-keep-lines': '0'},
             )
         filters = [Path(cmd[i + 1]).name for i, arg in enumerate(cmd) if arg == '--lua-filter']
         names = ['terminal-blocks.lua', 'compact-code.lua', 'keep-code.lua', 'hl-lines.lua']
@@ -123,7 +123,7 @@ class KeepCodeTests(unittest.TestCase):
         for front_matter, no_metadata, expected in [
             ('', False, '5'),
             ('---\ncode-keep-lines: 0\n---\n\n', False, '0'),
-            ('---\ncode-keep-lines: 0 # desactivar\n---\n\n', False, '0 # desactivar'),
+            ('---\ncode-keep-lines: 0 # desactivar\n---\n\n', False, '0'),
             ('---\ncode-keep-lines: 0\n---\n\n', True, None),
         ]:
             with self.subTest(front_matter=front_matter, no_metadata=no_metadata):
@@ -132,13 +132,17 @@ class KeepCodeTests(unittest.TestCase):
                     output = source.with_suffix('.pdf')
                     source.write_text(front_matter + '# Exemplo\n\n' + self.block(6))
                     (source.parent / 'metadata.yaml').write_text('code-keep-lines: 5\n')
-                    output.write_bytes(b'fake PDF')
-                    with patch('md2pdf.converter.build_lualatex_cmd', return_value=['pandoc']) as build:
-                        with patch('md2pdf.converter.subprocess.run') as run:
-                            run.return_value = subprocess.CompletedProcess(['pandoc'], 0, '', '')
-                            self.assertTrue(convert_one(source, output, ROOT / 'md2pdf.latex',
-                                                        no_metadata=no_metadata))
-                    self.assertEqual(build.call_args.kwargs['code_keep_lines'], expected)
+
+                    def pandoc(command, **_):
+                        Path(build.call_args.kwargs['output_path']).write_bytes(b'fake PDF')
+                        return subprocess.CompletedProcess(command, 0, '', '')
+
+                    with patch('md2pdf.converter.build_lualatex_cmd', return_value=['pandoc']) as build, \
+                         patch('md2pdf.converter.run_process', side_effect=pandoc):
+                        self.assertTrue(convert_one(source, output, ROOT / 'md2pdf.latex',
+                                                    no_metadata=no_metadata))
+                    options = build.call_args.kwargs['filter_options']
+                    self.assertEqual(options.get('code-keep-lines'), expected)
 
 
 if __name__ == '__main__':

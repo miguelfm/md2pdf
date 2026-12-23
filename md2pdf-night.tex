@@ -1,0 +1,65 @@
+% md2pdf-night.tex — Modo nocturno (--night): paleta cálida sen azul
+% Cárgase despois de md2pdf-preamble.tex e sobrescribe as súas definicións.
+% F5F0E8: crema cálido (fondo xeral)     2C1A0E: marrón escuro (texto)
+% EDE8DC: crema escuro (fondo código)    D4C8B0: beige (borde código)
+% 7A4F2E: marrón medio (código en liña)  8B6347: laranxa apagado (ligazóns)
+\definecolor{night-bg}{HTML}{F5F0E8}
+\definecolor{night-fg}{HTML}{2C1A0E}
+\definecolor{night-code-bg}{HTML}{EDE8DC}
+\definecolor{night-code-border}{HTML}{D4C8B0}
+\definecolor{night-inline}{HTML}{7A4F2E}
+\definecolor{night-link}{HTML}{8B6347}
+\definecolor{night-icon-alert}{HTML}{A0522D}
+\definecolor{night-icon-muted}{HTML}{9E8872}
+% Fondo e cor global do documento
+\pagecolor{night-bg}
+\color{night-fg}
+\AtBeginEnvironment{titlepage}{\pagecolor{night-bg}\color{night-fg}}
+\AfterEndEnvironment{titlepage}{\pagecolor{night-bg}\color{night-fg}}
+% Sobreescribir cores de código do preámbulo
+\definecolor{code-bg}{HTML}{EDE8DC}
+\definecolor{code-border}{HTML}{D4C8B0}
+\definecolor{terminal-bg}{HTML}{E2DDD0}
+\definecolor{terminal-border}{HTML}{C5B99E}
+\definecolor{inline-bg}{HTML}{EDE8DC}
+\definecolor{inline-fg}{HTML}{7A4F2E}
+% Iconas: paleta cálida sen azul nin verde
+\colorlet{icon-warning}{night-icon-alert}
+\colorlet{icon-tip}{night-link}
+\colorlet{icon-info}{night-link}
+\colorlet{icon-error}{night-icon-alert}
+\colorlet{icon-ok}{night-link}
+\colorlet{icon-bug}{night-icon-alert}
+\colorlet{icon-globe}{night-link}
+\colorlet{icon-desktop}{night-icon-muted}
+\colorlet{icon-play}{night-link}
+\colorlet{icon-stop}{night-icon-alert}
+\colorlet{icon-note}{night-link}
+\colorlet{icon-lock}{night-icon-muted}
+\colorlet{icon-key}{night-inline}
+\colorlet{icon-folder}{night-inline}
+\colorlet{icon-rocket}{night-link}
+\colorlet{icon-gear}{night-icon-muted}
+\colorlet{icon-target}{night-link}
+\colorlet{icon-pc}{night-icon-muted}
+\colorlet{icon-check}{night-link}
+\colorlet{icon-pencil}{night-inline}
+\colorlet{icon-trophy}{night-inline}
+\colorlet{icon-ban}{night-icon-alert}
+% Callouts, ligazóns e cores configurables ao comezo do documento
+\AtBeginDocument{%
+  \hypersetup{linkcolor=night-link,urlcolor=night-link,citecolor=night-link}%
+  \tcbset{md2pdf-callout/.style={colback=night-code-bg,colframe=night-link}}%
+}
+% Formularios e caixas de tarefas
+\renewcommand{\mdpdftaskborder}{0.83 0.78 0.69}
+\renewcommand{\mdpdftaskbg}{0.93 0.91 0.86}
+% Sobrescribir cores configurables do preámbulo
+\renewcommand{\toctitlecolor}{night-link}
+\renewcommand{\titlebodycolor}{night-link}
+\renewcommand{\tablestripecolor}{night-code-bg}
+\renewcommand{\tablebasecolor}{night-bg}
+% Cabeceiras: tonos tostado ámbar sobre fondo sepia
+\definecolor{heading-section}{HTML}{6B3A1F}
+\definecolor{heading-subsection}{HTML}{8B5230}
+\definecolor{heading-subsubsection}{HTML}{A86A42}

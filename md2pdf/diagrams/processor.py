@@ -1,253 +1,285 @@
-"""Procesamento nunha soa pasada; nunca renderiza exemplos dentro doutras vallas."""
+"""Substitúe os bloques de diagrama do Markdown polas súas imaxes.
+
+Un diagrama que só se amosa como exemplo dentro doutro bloque de código non se
+toca, e un que non se pode debuxar queda como código e cóntase nos erros.
+"""
+from __future__ import annotations
+
+import hashlib
 import json
 import os
 import re
 import shlex
-import shutil
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .base import RenderContext
-from .common import (DIAGRAM_CLASS, FORMAT_BY_ENGINE, TARGET_FONT_PT, TEXTWIDTH_PT, cache_dir,
-                     content_hash, image_block, width_attr)
-from .validation import validate_output, pdf_font_warning, validation_warning
-from .renderers import (
-    D2_LAYOUTS,
-    GRAPHVIZ_LAYOUTS,
-    MERMAID_LAYOUTS,
-    MERMAID_LOOKS,
-    MERMAID_THEMES,
-    RENDERERS,
-)
-from .vegalite import VEGA_THEMES
+from ..markdown import Region, code_language, fences
+from ..process import parallel
+from .base import BOOLEAN, BaseRenderer, RenderContext
+from .cache import cache_dir, prune
+from .common import FORMAT_BY_ENGINE, TEXTWIDTH_PT, figure, width_attr
+from .renderers import RENDERERS
+from .validation import pdf_font_warning, validate_output, validation_warning
 
-FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})([^\r\n]*)$')
-LAYOUTS = {
-    'd2': set(D2_LAYOUTS),
-    'graphviz': set(GRAPHVIZ_LAYOUTS),
-    'mermaid': set(MERMAID_LAYOUTS),
-}
-COMMON_OPTIONS = frozenset({'width', 'height', 'caption', 'id'})
-DIMENSION = re.compile(r'(?:\d+(?:\.\d+)?|\.\d+)(?:%|px|pt|cm|mm|in)')
-IDENTIFIER = re.compile(r'[A-Za-z][\w:.-]*')
+# Cada diagrama de Mermaid arranca un Chromium: máis á vez xa non compensa
+MAX_WORKERS = min(4, os.cpu_count() or 1)
+
+_DIMENSION = re.compile(r'(\d+(?:\.\d+)?|\.\d+)(?:%|px|pt|cm|mm|in)')
+_IDENTIFIER = re.compile(r'[A-Za-z][\w:.-]*')
+
 
 @dataclass
 class DiagramStats:
+    """Reconto e mensaxes, por tipo de diagrama."""
     new: dict[str, int] = field(default_factory=dict)
     cached: dict[str, int] = field(default_factory=dict)
     errors: dict[str, list[str]] = field(default_factory=dict)
     warnings: dict[str, list[str]] = field(default_factory=dict)
 
-def renderer_fingerprint(executable, root, name):
-    """Invalida a caché cando cambia o lanzador ou a configuración de Chromium.
+    def add(self, name: str) -> None:
+        for counter in (self.new, self.cached):
+            counter.setdefault(name, 0)
+        for messages in (self.errors, self.warnings):
+            messages.setdefault(name, [])
 
-    Non detecta actualizacións internas que deixen o lanzador idéntico.
+
+@dataclass
+class _Diagram:
+    region: Region
+    renderer: BaseRenderer
+    fmt: str
+    number: int                         # entre os do seu tipo
+    options: dict[str, str] = field(default_factory=dict)
+    executable: str = ''
+    output: Path | None = None          # o seu ficheiro na caché
+    error: str = ''
+
+    @property
+    def render_options(self) -> dict[str, str]:
+        """As opcións que cambian o debuxo; o ancho ou o pé non o fan."""
+        return {key: value for key, value in self.options.items()
+                if key in self.renderer.options}
+
+    @property
+    def external(self) -> bool:
+        return self.renderer.uses_external_files(self.region.body)
+
+
+def process_diagrams(text: str, engine: str,
+                     renderers: Iterable[BaseRenderer] = RENDERERS, *,
+                     defaults: dict[str, dict] | None = None,
+                     source_dir: Path | str | None = None,
+                     work_dir: Path | None = None,
+                     workers: int = MAX_WORKERS) -> tuple[str, DiagramStats]:
+    """Devolve o texto coas imaxes no sitio dos diagramas, e o resumo.
+
+    `defaults` son as opcións dos metadatos, por tipo; as rutas relativas dun
+    diagrama parten de `source_dir`; en `work_dir`, que borra quen chama, van os
+    ficheiros temporais dos programas, e tamén as imaxes se non hai caché.
     """
-    path = Path(executable).resolve()
-    try:
-        stat = path.stat()
-        identity = [str(path), stat.st_size, stat.st_mtime_ns]
-    except OSError:
-        identity = [str(path)]
-    config = root / 'puppeteer-config.json'
-    if name == 'mermaid':
-        default = '{"args":["--no-sandbox","--disable-setuid-sandbox"]}'
-        identity.append(config.read_text() if config.exists() else default)
-    return json.dumps(identity)
-
-def fenced_blocks(text):
-    """Devolve límites e info de vallas completas, incluídas as non gráficas."""
-    lines = text.splitlines(keepends=True)
-    offset = 0
-    opening = None
-    for line in lines:
-        clean = line.rstrip('\r\n')
-        if opening is None:
-            match = FENCE.match(clean)
-            if match:
-                fence, info = match.groups()
-                if fence[0] == '`' and '`' in info:
-                    offset += len(line)
-                    continue
-                opening = (offset, offset + len(line), fence, info.strip())
-        else:
-            start, body_start, fence, info = opening
-            if re.fullmatch(r' {0,3}' + re.escape(fence[0]) +
-                            '{' + str(len(fence)) + r',}[ \t]*', clean):
-                body = text[body_start:offset]
-                if body.endswith('\n'):
-                    body = body[:-1]
-                    if body.endswith('\r'):
-                        body = body[:-1]
-                yield start, offset + len(line), info, body
-                opening = None
-        offset += len(line)
-
-def parse_info(info, registry):
-    if info.startswith('{') and info.endswith('}'):
-        tokens = shlex.split(info[1:-1])
-        languages = [token[1:] for token in tokens if token.startswith('.')]
-        language = next((name for name in languages if name in registry), None)
-    else:
-        tokens = shlex.split(info)
-        language = tokens.pop(0) if tokens else None
-    if language not in registry:
-        return None, {}
-    renderer = registry[language]
-    boolean_flags = getattr(renderer, 'boolean_flags', frozenset({'sketch'}))
-    options = {}
-    for token in tokens:
-        if token.startswith('.'):
-            continue
-        if token.startswith('#'):
-            options['id'] = token[1:]
-        elif '=' in token:
-            key, value = token.split('=', 1)
-            options[key] = value
-        elif token in boolean_flags:
-            options[token] = 'true'
-        elif token != language:
-            raise ValueError(f'atributo non recoñecido: {token}')
-    return renderer, options
-
-def validate(name, options, renderers=RENDERERS):
-    """Valida e normaliza opcións comúns de figura e opcións específicas do renderizador."""
-    renderer_map = {r.name: r for r in renderers}
-    renderer = renderer_map.get(name)
-    for key, value in list(options.items()):
-        if key in COMMON_OPTIONS:
-            if not isinstance(value, (str, int, float)) or isinstance(value, bool):
-                raise ValueError(f'valor incorrecto de {key}')
-            val_str = str(value)
-            if key in {'width', 'height'}:
-                if not DIMENSION.fullmatch(val_str) or float(re.match(r'[\d.]+', val_str)[0]) <= 0:
-                    raise ValueError(f'dimensión incorrecta: {key}={val_str}')
-            elif key == 'id' and not IDENTIFIER.fullmatch(val_str):
-                raise ValueError('identificador de figura incorrecto')
-            options[key] = val_str
-        elif renderer is not None and hasattr(renderer, 'validate_option'):
-            options[key] = renderer.validate_option(key, value)
-        else:
-            raise ValueError(f'opción non admitida para {name}: {key}')
-    return options
-
-def figure_block(output, fmt, engine, font_px, options):
-    width = options.get('width')
-    height = options.get('height')
-    if not width and not height:
-        width = width_attr(output, fmt, engine, font_px)
-    if not any(key in options for key in ('height', 'caption', 'id')):
-        return image_block(output, width, engine)
-    attrs = []
-    if options.get('id'):
-        attrs.append('#' + options['id'])
-    if engine == 'html':
-        attrs.append('.' + DIAGRAM_CLASS)
-    if width:
-        attrs.append('width=' + width)
-    if height:
-        attrs.append('height=' + height)
-    # O pé é texto literal; non permite inxectar Markdown/raw.
-    caption = re.sub(r'([\\\[\]*_`{}<>!])', r'\\\1', options.get('caption', ''))
-    caption = caption.replace('\n', ' ').replace('\r', ' ')
-    path = output.as_posix().replace(' ', '%20').replace('>', '%3E').replace('<', '%3C')
-    return '\n\n![' + caption + '](<' + path + '>){' + ' '.join(attrs) + '}\n\n'
-
-def process_diagrams(text: str, engine: str, renderers=RENDERERS, *,
-                     defaults=None, source_dir=None):
     stats = DiagramStats()
-    registry = {lang: renderer for renderer in renderers for lang in renderer.languages}
-    parts, end = [], 0
-    counters = {}
+    diagrams = _find_diagrams(text, renderers, FORMAT_BY_ENGINE.get(engine, 'pdf'))
+    if not diagrams:
+        return text, stats
+    cache = cache_dir(work_dir)
     directory = Path(source_dir).resolve() if source_dir else None
-    for start, stop, info, content in fenced_blocks(text):
-        try:
-            renderer, local = parse_info(info, registry)
-        except ValueError as error:
-            # Só reportar cabeceiras que parecen diagramas.
-            if not any(re.search(r'(?<![\w-])' + re.escape(n) + r'(?![\w-])', info)
-                       for n in registry):
-                continue
-            stats.errors.setdefault('config', []).append(str(error))
-            stats.new.setdefault('config', 0)
-            stats.cached.setdefault('config', 0)
+    for diagram in diagrams:
+        stats.add(diagram.renderer.name)
+
+    _find_programs(diagrams, stats)
+    for diagram in diagrams:
+        if diagram.executable and not diagram.error:
+            try:
+                _apply_defaults(diagram, (defaults or {}).get(diagram.renderer.name, {}))
+                diagram.output = cache / f'{_cache_key(diagram, directory)}.{diagram.fmt}'
+            except ValueError as error:
+                diagram.error = str(error)
+    drawn = _draw([d for d in diagrams if d.output], cache, directory, work_dir, workers, stats)
+
+    parts, position = [], 0
+    for diagram in diagrams:
+        name = diagram.renderer.name
+        if diagram.error:
+            stats.errors[name].append(f'diagrama #{diagram.number}: {diagram.error}')
+        if diagram.error or not diagram.output:
             continue
+        # O primeiro dos iguais conta como novo; os demais aproveitan a súa imaxe
+        fresh = diagram.output in drawn
+        drawn.discard(diagram.output)
+        (stats.new if fresh else stats.cached)[name] += 1
+        parts += [text[position:diagram.region.start],
+                  _replacement(text, diagram, engine, stats)]
+        position = diagram.region.stop
+    return ''.join([*parts, text[position:]]), stats
+
+
+# ── Lectura dos bloques ───────────────────────────────────────
+
+def _find_diagrams(text: str, renderers: Iterable[BaseRenderer],
+                   fmt: str) -> list[_Diagram]:
+    registry = {language: renderer for renderer in renderers
+                for language in renderer.languages}
+    found: list[_Diagram] = []
+    for region in fences(text):
+        renderer = registry.get(code_language(region.info))
         if renderer is None:
             continue
-        name = renderer.name
-        stats.new.setdefault(name, 0)
-        stats.cached.setdefault(name, 0)
-        stats.errors.setdefault(name, [])
-        stats.warnings.setdefault(name, [])
-        counters[name] = counters.get(name, 0) + 1
-        parts.append(text[end:start])
-        replacement = text[start:stop]
+        number = 1 + sum(other.renderer is renderer for other in found)
+        diagram = _Diagram(region, renderer, renderer.format_for(fmt), number)
         try:
-            if defaults is not None and not isinstance(defaults, dict):
-                raise ValueError('diagrams debe ser un mapa')
-            inherited = (defaults or {}).get(name, {})
-            if not isinstance(inherited, dict):
-                raise ValueError(f'diagrams.{name} debe ser un mapa')
-            options = validate(name, {**inherited, **local}, renderers=renderers)
-            finder = getattr(renderer, 'find_executable', None)
-            executable = (finder(shutil.which) if finder else next(
-                (p for n in renderer.executable_names if (p := shutil.which(n))), None))
-            if not executable:
-                raise ValueError(renderer.missing_message(1))
-            fmt = FORMAT_BY_ENGINE.get(engine, 'pdf')
-            # Cada renderizador pode axustar o tamaño de fonte á unidade do
-            # formato de saída (Graphviz mide en pt; Mermaid e D2 en px).
-            font_px = getattr(renderer, 'font_px_for',
-                              lambda _fmt: renderer.font_px)(fmt)
-            if counters[name] == 1:
-                warning = validation_warning(fmt)
-                if warning:
-                    stats.warnings[name].append(warning)
-            root = cache_dir(name)
-            render_options = (
-                renderer.filter_render_options(options)
-                if hasattr(renderer, 'filter_render_options')
-                else {k: v for k, v in options.items()
-                      if k in {'layout', 'theme', 'look', 'sketch', 'pad', 'dark-theme'}}
-            )
-            # Nova xeración de caché: saídas verificadas e identidade do lanzador.
-            tag = (renderer.cache_tag() if hasattr(renderer, 'cache_tag')
-                   else renderer.render_tag)
-            tag += '|validated-v1|' + renderer_fingerprint(executable, root, name)
-            tag += json.dumps([render_options, str(directory)], sort_keys=True)
-            output = root / (content_hash(content, fmt, tag) + '.' + fmt)
-            # Recursos externos poden cambiar sen cambiar o bloque: non reutilizar.
-            external = bool(re.search(r'@|\b(?:image|icon)\s*[:=]', content))
-            cached = output.is_file() and output.stat().st_size > 0 and not external
-            if cached:
-                try:
-                    validate_output(output, fmt)
-                except ValueError as error:
-                    cached = False
-                    stats.warnings[name].append(
-                        f'diagrama #{counters[name]}: caché inválida; rexenerando ({error})')
-            if not cached:
-                with tempfile.TemporaryDirectory(prefix='render-', dir=root) as temp:
-                    temporary = Path(temp) / ('diagram.' + fmt)
-                    context = RenderContext(root, fmt, options=render_options,
-                                            source_dir=directory)
-                    error = renderer.render(executable, context, content, temporary)
-                    if error:
-                        raise ValueError(error)
-                    validate_output(temporary, fmt)
-                    os.replace(temporary, output)
-            if fmt == 'pdf' and 'height' not in options:
-                width = options.get('width') or width_attr(output, fmt, engine, font_px)
-                warning = pdf_font_warning(output, width, TEXTWIDTH_PT.get(engine, 472.3),
-                                           TARGET_FONT_PT)
-                if warning:
-                    stats.warnings[name].append(f'diagrama #{counters[name]}: {warning}')
-            replacement = figure_block(output, fmt, engine, font_px, options)
-            (stats.cached if cached else stats.new)[name] += 1
-        except (ValueError, OSError) as error:
-            stats.errors[name].append(f'diagrama #{counters[name]}: {error}')
-        parts.append(replacement)
-        end = stop
-    parts.append(text[end:])
-    return ''.join(parts), stats
+            diagram.options = _block_options(region.info, renderer)
+        except ValueError as error:
+            diagram.error = str(error)
+        found.append(diagram)
+    return found
+
+
+def _block_options(info: str, renderer: BaseRenderer) -> dict[str, str]:
+    """Atributos do bloque: {.dot #id width=50%}, dot {width=50%} ou dot width=50%."""
+    braces = re.fullmatch(r'[^\s{]*\s*\{(.*)\}', info)
+    tokens = shlex.split(braces.group(1)) if braces else shlex.split(info)[1:]
+    options: dict[str, str] = {}
+    for token in tokens:
+        key, equals, value = token.partition('=')
+        if token.startswith('#'):
+            options['id'] = token[1:]
+        elif equals:
+            options[key] = value
+        elif renderer.options.get(token) is BOOLEAN:
+            options[token] = 'true'
+        elif not token.startswith('.'):
+            raise ValueError(f'atributo non recoñecido: {token}')
+    return options
+
+
+def _apply_defaults(diagram: _Diagram, defaults: dict) -> None:
+    """Completa as opcións coas dos metadatos e compróbaas todas."""
+    checked = {}
+    for key, value in {**defaults, **diagram.options}.items():
+        value = str(value) if key in ('width', 'height', 'id', 'caption') else value
+        if key in ('width', 'height'):
+            match = _DIMENSION.fullmatch(value)
+            if not match or float(match.group(1)) == 0:
+                raise ValueError(f'dimensión incorrecta: {key}={value}')
+        elif key == 'id':
+            if not _IDENTIFIER.fullmatch(value):
+                raise ValueError(f'identificador de figura incorrecto: {value}')
+        elif key != 'caption':
+            value = diagram.renderer.validate_option(key, value)
+        checked[key] = value
+    diagram.options = checked
+
+
+# ── Debuxo e caché ────────────────────────────────────────────
+
+def _find_programs(diagrams: list[_Diagram], stats: DiagramStats) -> None:
+    """Busca o programa de cada tipo; se falta, avisa unha vez, non por diagrama."""
+    for renderer in {diagram.renderer: None for diagram in diagrams}:
+        group = [d for d in diagrams if d.renderer is renderer]
+        executable = renderer.find_executable()
+        if not executable:
+            stats.errors[renderer.name].append(renderer.missing_message(len(group)))
+            continue
+        for diagram in group:
+            diagram.executable = executable
+        warning = validation_warning(group[0].fmt)
+        if warning:
+            stats.warnings[renderer.name].append(warning)
+
+
+def _cache_key(diagram: _Diagram, directory: Path | None) -> str:
+    """Identifica o debuxo polo seu contido, as súas opcións e o programa.
+
+    Do programa míranse a ruta, o tamaño e a data: unha actualización que deixe
+    igual o lanzador non se detecta.
+    """
+    renderer, program = diagram.renderer, Path(diagram.executable).resolve()
+    try:
+        stat = program.stat()
+        identity = [str(program), stat.st_size, stat.st_mtime_ns]
+    except OSError:
+        identity = [str(program)]
+    key = [renderer.name, renderer.cache_tag(), identity, diagram.fmt,
+           sorted(diagram.render_options.items()), diagram.region.body,
+           # O mesmo texto pode citar ficheiros distintos noutro cartafol
+           str(directory) if diagram.external else '']
+    return hashlib.sha256(json.dumps(key).encode()).hexdigest()[:32]
+
+
+def _draw(diagrams: list[_Diagram], cache: Path, directory: Path | None,
+          work_dir: Path | None, workers: int, stats: DiagramStats) -> set[Path]:
+    """Debuxa o que non estea na caché. Devolve os ficheiros novos."""
+    pending: dict[Path, _Diagram] = {}
+    for diagram in diagrams:
+        if diagram.output not in pending and not _reuse(diagram, stats):
+            pending[diagram.output] = diagram
+    if not pending:
+        return set()
+
+    with tempfile.TemporaryDirectory(prefix='render-', dir=cache) as temporary:
+        def render(diagram: _Diagram) -> tuple[Path, str]:
+            result = Path(temporary, diagram.output.stem, f'diagram.{diagram.fmt}')
+            result.parent.mkdir()
+            context = RenderContext(diagram.fmt, diagram.render_options, directory, work_dir)
+            try:
+                return result, diagram.renderer.render(
+                    diagram.executable, context, diagram.region.body, result)
+            except OSError as error:
+                return result, str(error)
+
+        errors: dict[Path, str] = {}
+        # PyMuPDF non se pode usar desde varios fíos: compróbase aquí
+        for diagram, (result, error) in zip(
+                pending.values(), parallel(render, pending.values(), workers)):
+            try:
+                if not error:
+                    validate_output(result, diagram.fmt)
+                    os.replace(result, diagram.output)
+            except (ValueError, OSError) as problem:
+                error = str(problem)
+            errors[diagram.output] = error
+    for diagram in diagrams:
+        diagram.error = errors.get(diagram.output, '')
+    prune(cache)
+    return {output for output, error in errors.items() if not error}
+
+
+def _reuse(diagram: _Diagram, stats: DiagramStats) -> bool:
+    if diagram.external or not diagram.output.is_file():
+        return False
+    try:
+        validate_output(diagram.output, diagram.fmt)
+        os.utime(diagram.output)            # prune() retira o que non se usa
+    except ValueError as error:
+        stats.warnings[diagram.renderer.name].append(
+            f'diagrama #{diagram.number}: caché inválida; rexenerando ({error})')
+        return False
+    except OSError:
+        pass
+    return True
+
+
+# ── Imaxe no documento ────────────────────────────────────────
+
+def _replacement(text: str, diagram: _Diagram, engine: str,
+                 stats: DiagramStats) -> str:
+    """A figura do diagrama, coa sangría do elemento de lista que o conteña."""
+    options, region = diagram.options, diagram.region
+    width, height = options.get('width'), options.get('height')
+    if not width and not height:
+        width = width_attr(diagram.output, diagram.fmt, engine,
+                           diagram.renderer.font_px_for(diagram.fmt))
+    if diagram.fmt == 'pdf' and width and not height:
+        warning = pdf_font_warning(diagram.output, width, TEXTWIDTH_PT.get(engine, 472.3))
+        if warning:
+            stats.warnings[diagram.renderer.name].append(
+                f'diagrama #{diagram.number}: {warning}')
+    block = figure(diagram.output, engine, width=width, height=height,
+                   caption=options.get('caption', ''), identifier=options.get('id', ''))
+    if region.indent:
+        block = re.sub(r'^(?=.)', region.indent, block, flags=re.MULTILINE)
+    if region.start and text[region.start - 1] != '\n':
+        block = block.lstrip()              # vai detrás do marcador da lista
+    return block

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from md2pdf.diagrams.processor import process_diagrams, fenced_blocks
+from md2pdf.diagrams.processor import process_diagrams
 from md2pdf.diagrams.renderers import D2Renderer, GraphvizRenderer
 from md2pdf.diagrams.base import RenderContext
 from md2pdf.diagrams.settings import load_diagram_defaults
@@ -16,7 +16,7 @@ class ExtendedTests(unittest.TestCase):
         self.calls = []
         self.addCleanup(patch.stopall)
         patch('md2pdf.diagrams.processor.cache_dir', return_value=self.root).start()
-        patch('md2pdf.diagrams.processor.shutil.which', return_value='/fake/cli').start()
+        patch('shutil.which', return_value='/fake/cli').start()
         def render(renderer, executable, context, content, output):
             self.calls.append((context, content))
             if context.output_format == 'svg':
@@ -77,12 +77,12 @@ class ExtendedTests(unittest.TestCase):
         self.assertFalse(self.calls)
 
     def test_empty_cache_is_not_reused(self):
-        text = '```d2\na -> b\n```'
+        text = '```dot\ngraph { a }\n```'
         process_diagrams(text, 'lualatex')
         for path in self.root.glob('*.pdf'):
             path.write_bytes(b'')
         _, stats = process_diagrams(text, 'lualatex')
-        self.assertEqual(stats.new['d2'], 1)
+        self.assertEqual(stats.new['graphviz'], 1)
 
     def test_failure_does_not_publish_partial_output(self):
         def fail(renderer, executable, context, content, output):
@@ -96,9 +96,62 @@ class ExtendedTests(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_external_resources_disable_cache(self):
-        for _ in range(2):
-            process_diagrams('```d2\n...@shared\n```', 'lualatex')
-        self.assertEqual(len(self.calls), 2)
+        for text in ('```d2\n...@shared\n```', '```d2\na: {icon: ./i.png}\n```',
+                     '```dot\ngraph { a [image="i.png"] }\n```',
+                     '```mermaid\nflowchart LR\nA["<img src=\'i.png\'>"]\n```'):
+            with self.subTest(text=text):
+                self.calls.clear()
+                for _ in range(2):
+                    process_diagrams(text, 'lualatex')
+                self.assertEqual(len(self.calls), 2)
+
+    def test_self_contained_diagrams_are_cached(self):
+        # A sintaxe @{…} de Mermaid ou un correo non citan ningún ficheiro
+        for text in ('```mermaid\nflowchart LR\nA@{ shape: cyl, label: "BD" }\n```',
+                     '```d2\na: ana@exemplo.gal\n```'):
+            with self.subTest(text=text):
+                self.calls.clear()
+                for _ in range(2):
+                    process_diagrams(text, 'lualatex')
+                self.assertEqual(len(self.calls), 1)
+
+    def test_diagrams_inside_lists_stay_in_their_item(self):
+        text = ('1. Paso:\n\n   ```dot\n   graph { a }\n   ```\n\n   Segue.\n\n'
+                '- ```{.dot caption="Pé"}\n  graph { b }\n  ```\n')
+        out, stats = process_diagrams(text, 'html')
+        self.assertEqual(stats.new, {'graphviz': 2})
+        self.assertEqual([content for _, content in self.calls], ['graph { a }', 'graph { b }'])
+        self.assertRegex(out, r'\n   !\[\]\(<[^>]+>\)\{[^}]+\}\n\n+   Segue\.')
+        self.assertRegex(out, r'\n- !\[Pé\]\(<')
+
+    def test_equal_diagrams_are_drawn_once(self):
+        block = '```dot\ngraph { a }\n```\n\n'
+        out, stats = process_diagrams(block * 3, 'lualatex')
+        self.assertEqual((len(self.calls), stats.new, stats.cached),
+                         (1, {'graphviz': 1}, {'graphviz': 2}))
+        self.assertEqual(out.count('!['), 3)
+
+    def test_attributes_outside_the_braces_language(self):
+        process_diagrams('```dot {layout=neato width=50%}\ngraph { a }\n```', 'lualatex')
+        self.assertEqual(self.calls[0][0].options, {'layout': 'neato'})
+
+    def test_missing_program_is_reported_once(self):
+        with patch('shutil.which', return_value=None):
+            _, stats = process_diagrams('```d2\na\n```\n\n' * 3, 'lualatex')
+        self.assertEqual(stats.errors['d2'],
+                         ['3 diagramas sen debuxar: `d2` non está instalado'])
+
+    def test_errors_name_the_diagram(self):
+        _, stats = process_diagrams(
+            '```d2\na\n```\n\n```{.d2 raro}\na\n```\n\n```{.d2 theme=x}\na\n```', 'lualatex')
+        self.assertEqual(stats.errors['d2'], [
+            'diagrama #2: atributo non recoñecido: raro',
+            'diagrama #3: theme=x: ten que ser un número enteiro'])
+
+    def test_d2_uses_png_in_latex(self):
+        # O PDF de D2 é unha lámina de 8×8 polgadas cunha raia de cabeceira
+        out, _ = process_diagrams('```d2\na -> b\n```', 'lualatex')
+        self.assertIn('.png>', out)
 
     def test_settings_merge(self):
         metadata = self.root/'metadata.yaml'

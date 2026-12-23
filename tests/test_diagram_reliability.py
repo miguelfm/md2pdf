@@ -8,9 +8,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from md2pdf.diagrams.common import image_block
+from md2pdf.diagrams.common import figure
 from md2pdf.diagrams.processor import DiagramStats, process_diagrams
-from md2pdf.diagrams.renderers import D2Renderer
+from md2pdf.diagrams.renderers import D2Renderer, GraphvizRenderer
 from md2pdf.diagrams.validation import validate_output, pdf_font_warning
 from md2pdf.converter import convert_one
 
@@ -32,36 +32,36 @@ class ReliabilityTests(unittest.TestCase):
     def test_invalid_cache_regenerates_and_bad_success_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            source = '```d2\na -> b\n```'
+            source = '```dot\ngraph { a }\n```'
             def render(renderer, executable, context, content, output):
                 output.write_bytes(_pdf())
                 return ''
             with patch('md2pdf.diagrams.processor.cache_dir', return_value=root), \
-                 patch('md2pdf.diagrams.processor.shutil.which', return_value='/fake/d2'), \
-                 patch.object(D2Renderer, 'render', render):
+                 patch('shutil.which', return_value='/fake/dot'), \
+                 patch.object(GraphvizRenderer, 'render', render):
                 _, stats = process_diagrams(source, 'lualatex')
-                self.assertEqual(stats.new['d2'], 1)
+                self.assertEqual(stats.new['graphviz'], 1)
                 cached = next(root.glob('*.pdf'))
                 cached.write_bytes(b'%PDF-1.7 truncado')
                 _, stats = process_diagrams(source, 'lualatex')
-                self.assertEqual(stats.new['d2'], 1)
-                self.assertTrue(stats.warnings['d2'])
+                self.assertEqual(stats.new['graphviz'], 1)
+                self.assertTrue(stats.warnings['graphviz'])
                 validate_output(cached, 'pdf')   # rexenerado e válido
                 cached.unlink()
                 def invalid(renderer, executable, context, content, output):
                     output.write_bytes(_pdf(None))   # páxina en branco
                     return ''
-                with patch.object(D2Renderer, 'render', invalid):
+                with patch.object(GraphvizRenderer, 'render', invalid):
                     out, stats = process_diagrams(source, 'lualatex')
                 self.assertEqual(out, source)
-                self.assertTrue(stats.errors['d2'])
+                self.assertTrue(stats.errors['graphviz'])
                 self.assertFalse(list(root.glob('*.pdf')))
 
     @unittest.skipUnless(importlib.util.find_spec('pymupdf'), 'require PyMuPDF')
     def test_launcher_update_invalidates_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            executable = root / 'd2'
+            executable = root / 'dot'
             executable.write_text('old')
             calls = []
             def render(renderer, executable, context, content, output):
@@ -69,12 +69,12 @@ class ReliabilityTests(unittest.TestCase):
                 output.write_bytes(_pdf())
                 return ''
             with patch('md2pdf.diagrams.processor.cache_dir', return_value=root), \
-                 patch('md2pdf.diagrams.processor.shutil.which', return_value=str(executable)), \
-                 patch.object(D2Renderer, 'render', render):
+                 patch('shutil.which', return_value=str(executable)), \
+                 patch.object(GraphvizRenderer, 'render', render):
                 for _ in range(2):
-                    process_diagrams('```d2\na -> b\n```', 'lualatex')
+                    process_diagrams('```dot\ngraph { a }\n```', 'lualatex')
                 executable.write_text('new version')
-                process_diagrams('```d2\na -> b\n```', 'lualatex')
+                process_diagrams('```dot\ngraph { a }\n```', 'lualatex')
             self.assertEqual(len(calls), 2)
 
     def test_invalid_formats(self):
@@ -116,15 +116,15 @@ class ReliabilityTests(unittest.TestCase):
             source.write_text('# Title\n')
             stats = DiagramStats(new={'d2': 0}, cached={'d2': 0}, errors={'d2': ['failure']})
             with patch('md2pdf.converter.process_diagrams', return_value=('', stats)), \
-                 patch('md2pdf.converter.subprocess.run') as run, \
+                 patch('md2pdf.converter.run_process') as run, \
                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertFalse(convert_one(source, Path(tmp)/'out.pdf', None,
                                              strict=True, no_metadata=True))
                 run.assert_not_called()
 
     def test_paths_with_spaces_and_parentheses(self):
-        self.assertIn('![](<', image_block(Path('/tmp/my charts (1)/a.svg'), '80%', 'lualatex'))
-        self.assertIn('my%20charts%20(1)', image_block(Path('/tmp/my charts (1)/a.svg'), '80%', 'lualatex'))
+        self.assertIn('![](<', figure(Path('/tmp/my charts (1)/a.svg'), 'lualatex', width='80%'))
+        self.assertIn('my%20charts%20(1)', figure(Path('/tmp/my charts (1)/a.svg'), 'lualatex', width='80%'))
 
     @unittest.skipIf(sys.platform == 'win32', 'lanzador POSIX')
     def test_installer_wrapper_quotes_paths_and_keeps_python(self):

@@ -167,6 +167,7 @@ local function longtable_to_tabular(latex, needed_lines, include_needspace, capt
   local head    = {}
   local foot    = {}
   local body    = {}
+  local notes   = {}
   local colspec = nil
 
   for line in (latex .. '\n'):gmatch('([^\n]*)\n') do
@@ -195,6 +196,10 @@ local function longtable_to_tabular(latex, needed_lines, include_needspace, capt
       else
         table.insert(body, line)
       end
+    elseif line:match('%S') and not line:match('^}%s*$') then
+      -- Desde Pandoc 3.12 as notas ao pé das celas van detrás da táboa
+      -- (\\pandocfootnotetext); a chave soa pecha o grupo de \\LTcaptype.
+      table.insert(notes, line)
     end
   end
 
@@ -210,7 +215,13 @@ local function longtable_to_tabular(latex, needed_lines, include_needspace, capt
   for _, l in ipairs(body)  do table.insert(out, l) end
   for _, l in ipairs(foot)  do table.insert(out, l) end
   table.insert(out, '\\end{tabular}')
-  return table.concat(out, '\n')
+  for _, l in ipairs(notes) do table.insert(out, l) end
+  local result = table.concat(out, '\n')
+  -- Un \\footnote normal pérdese dentro dun tabular
+  if result:find('\\footnote{', 1, true) then
+    result = '\\begin{savenotes}\n' .. result .. '\n\\end{savenotes}'
+  end
+  return result
 end
 
 -- As táboas dunha columna (columns.lua) van nunha minipage, onde longtable
@@ -264,13 +275,77 @@ local function column_caption(tbl)
   return caption, tbl
 end
 
+-- Separa os inlines polos seus saltos de liña. Unha negra ou unha ligazón que
+-- colla varias liñas repítese en cada unha.
+local function split_lines(inlines)
+  local lines = { pandoc.Inlines({}) }
+  for _, inline in ipairs(inlines) do
+    if inline.t == 'LineBreak' then
+      table.insert(lines, pandoc.Inlines({}))
+    elseif inline.content and inline.t ~= 'Note' then
+      for i, part in ipairs(split_lines(inline.content)) do
+        if i > 1 then table.insert(lines, pandoc.Inlines({})) end
+        local piece = inline:clone()
+        piece.content = part
+        lines[#lines]:insert(piece)
+      end
+    else
+      lines[#lines]:insert(inline)
+    end
+  end
+  return lines
+end
+
+local LINE_TEMPLATE = { AlignCenter = '\\hfil#\\hfil', AlignRight = '\\hfil#' }
+
+-- Cun salto de liña nunha cela, Pandoc reparte a páxina en columnas iguais,
+-- aínda que a táboa sexa pequena, e pon as liñas sempre á esquerda. Se as
+-- columnas non levan ancho propio (os das que non caben pónllos
+-- auto-table-widths.lua), amoréanse aquí as liñas, co aliñamento da cela.
+local function stack_cell_lines(tbl)
+  local rows = pandoc.List(tbl.head.rows):clone()
+  for _, body in ipairs(tbl.bodies) do
+    rows:extend(body.head)
+    rows:extend(body.body)
+  end
+  rows:extend(tbl.foot.rows)
+  local function raw(text) return pandoc.RawInline('latex', text) end
+  for _, row in ipairs(rows) do
+    local column = 1
+    for _, cell in ipairs(row.cells) do
+      local align = tostring(cell.alignment)
+      if align == 'AlignDefault' then align = tostring(tbl.colspecs[column][1]) end
+      column = column + cell.col_span
+      local block = cell.contents[1]
+      local lines = #cell.contents == 1 and block.t == 'Plain' and split_lines(block.content) or {}
+      if #lines > 1 then
+        local content = pandoc.Inlines({
+          raw('\\vtop{\\ialign{\\strut' .. (LINE_TEMPLATE[align] or '#\\hfil') .. '\\cr ') })
+        for _, line in ipairs(lines) do
+          content:extend(line)
+          content:insert(raw('\\cr '))
+        end
+        content:insert(raw('}}'))
+        cell.contents = { pandoc.Plain(content) }
+      end
+    end
+  end
+  return tbl
+end
+
+local function table_latex(tbl)
+  local natural = true
+  for _, spec in ipairs(tbl.colspecs) do natural = natural and not spec[2] end
+  return pandoc.write(pandoc.Pandoc({ natural and stack_cell_lines(tbl) or tbl }), 'latex')
+end
+
 local function convert_small_table(tbl, needed_lines, include_needspace)
   local caption = nil
   if tbl.attributes[COLUMN_MARK] then
     caption, tbl = column_caption(tbl)
     tbl.attributes[COLUMN_MARK] = nil
   end
-  local latex = pandoc.write(pandoc.Pandoc({tbl}), 'latex')
+  local latex = table_latex(tbl)
   local result = longtable_to_tabular(latex, needed_lines, include_needspace, caption)
   if not result then return nil end
   return pandoc.RawBlock('latex', result)
@@ -308,6 +383,7 @@ local CAPTION_LINES = 1.5
 -- a cabeceira leva \color{heading-section}, e contado coma unha palabra facía
 -- partir as cabeceiras das columnas estreitas.
 local function latex_text(s)
+  s = s:gsub('\\embedfile%b[]%b{}', ''):gsub('\\mdattachfile%b{}%b{}{', '')
   s = s:gsub('\\color%b{}', '')
   s = s:gsub('\\discretionary%b{}%b{}%b{}', '')
   s = s:gsub('\\[%a@]+%*?', '')
@@ -316,6 +392,7 @@ end
 
 -- Ancho en pt de cada palabra da cela: o texto a CHAR_WIDTH_PT por carácter
 -- e o código, que auto-table-widths converte en \texttt, a CODE_CHAR_WIDTH_PT.
+-- Un salto de liña explícito vai como false.
 local function cell_words(cell)
   local words = {}
   local function add(text, char_width)
@@ -325,6 +402,7 @@ local function cell_words(cell)
   end
   cell.contents:walk({
     Str = function(str) add(str.text, CHAR_WIDTH_PT) end,
+    LineBreak = function() table.insert(words, false) end,
     Code = function(code) add(code.text, CODE_CHAR_WIDTH_PT) end,
     RawInline = function(raw)
       if raw.format:match('latex') then
@@ -337,12 +415,18 @@ local function cell_words(cell)
 end
 
 local function cell_lines(cell, width, ncols)
-  -- Columnas de ancho natural: o texto non parte.
-  if type(width) ~= 'number' or width <= 0 then return 1 end
-  local avail = width * (TEXT_WIDTH_PT - 2 * TABCOLSEP_PT * (ncols - 1))
+  -- Columnas de ancho natural: o texto só parte nos saltos explícitos.
+  local avail = math.huge
+  if type(width) == 'number' and width > 0 then
+    avail = width * (TEXT_WIDTH_PT - 2 * TABCOLSEP_PT * (ncols - 1))
+  end
   local lines, used = 1, 0
-  for _, w in ipairs(cell_words(cell)) do
-    if used > 0 and used + CHAR_WIDTH_PT + w > avail then
+  for _, word in ipairs(cell_words(cell)) do
+    local w = word or 0
+    if not word then
+      lines = lines + 1
+      used = 0
+    elseif used > 0 and used + CHAR_WIDTH_PT + w > avail then
       lines = lines + 1
       used = 0
     elseif used > 0 then
@@ -436,7 +520,7 @@ end
 
 local function convert_large_table(tbl)
   if not FORMAT:match('latex') then return tbl end
-  local latex = pandoc.write(pandoc.Pandoc({tbl}), 'latex')
+  local latex = table_latex(tbl)
   local num_cols = #tbl.colspecs
   if num_cols == 0 then num_cols = 1 end
   local nrows = count_body_rows(tbl)

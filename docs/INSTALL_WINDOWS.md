@@ -100,22 +100,10 @@ tlmgr --version
 
 ### 3. TeX packages
 
-Run system-wide TeX package installation from an administrator PowerShell. Collection installation is more comprehensive; exact download/disk sizes depend on the current distribution.
+Run system-wide TeX package installation from an administrator PowerShell. A full TeX Live already includes everything. On a smaller one, this list completes `scheme-basic`; it was obtained by recording every file LuaLaTeX opens for a document that uses all md2pdf features:
 
 ```powershell
-tlmgr install collection-luatex collection-latexextra collection-fontsextra collection-fontsrecommended collection-latexrecommended collection-langspanish
-```
-
-Additional packages that may be needed:
-
-```powershell
-tlmgr install babel-galician hyphen-galician babel-english footnotebackref footnotehyper mdwtools zref luatexbase koma-script tcolorbox fontawesome5 fvextra needspace stix2-otf framed selnolig pdfcol tikzfill adjustbox titling colortbl setspace ragged2e pdfcrop
-```
-
-For a more selective installation, the existing project dependency list is:
-
-```powershell
-tlmgr install fontspec tcolorbox fontawesome5 fvextra needspace etoolbox microtype csquotes koma-script geometry hyperref graphicx fancyvrb babel babel-spanish babel-english babel-galician hyphen-spanish hyphen-english hyphen-galician footnotebackref footnotehyper mdwtools zref luatexbase luaotfload unicode-math amsmath tools booktabs longtable caption float xcolor environ trimspaces ly1 mweights footmisc pagecolor mdframed setspace lineno fancyhdr lastpage eso-pic stix2-otf framed selnolig pdfcol tikzfill adjustbox titling colortbl array multirow enumitem polyglossia tagpdf ragged2e pdfcrop
+tlmgr install attachfile2 booktabs caption embedfile enumitem float fontawesome5 footnotehyper framed fvextra hyphen-english hyphen-galician hyphen-spanish koma-script lineno lua-ul luacolor lualatex-math luatexbase microtype multirow needspace pdfcol pdfcrop polyglossia ragged2e setspace stix2-otf tcolorbox tikzfill unicode-math upquote xurl
 ```
 
 For a missing `xxx.sty`, search its owning package and install it:

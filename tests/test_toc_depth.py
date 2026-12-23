@@ -1,6 +1,9 @@
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TEMPLATE = Path(__file__).resolve().parents[1] / 'md2pdf.latex'
@@ -34,40 +37,33 @@ class TocDepthTests(unittest.TestCase):
                      'faltan ferramentas de PDF')
 class TocPaginationTests(unittest.TestCase):
     def test_short_and_long_indexes_keep_their_content(self):
-        import os
-        import signal
-        import sys
-        import tempfile
-        project = TEMPLATE.parent
-        for count in (3, 70):
-            with self.subTest(entries=count), tempfile.TemporaryDirectory() as temp:
-                source = Path(temp) / 'indice.md'
-                source.write_text('# Proba do índice\n\n' + '\n\n'.join(
-                    f'## Tema {number}\n\nTexto de proba.'
-                    for number in range(count)))
-                process = subprocess.Popen(
-                    [sys.executable, '-m', 'md2pdf', str(source)],
-                    cwd=project, stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE, text=True, start_new_session=True)
-                try:
-                    stdout, stderr = process.communicate(timeout=45)
-                except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    process.communicate()
-                    self.fail('o índice non rematou en 45 segundos')
-                self.assertEqual(process.returncode, 0, stdout + stderr)
-                pdf = source.with_suffix('.pdf')
-                text = subprocess.check_output(
-                    ['pdftotext', '-layout', str(pdf), '-'], text=True)
-                first = text.split('\f')[0]
-                self.assertIn('Proba do índice', first)
-                self.assertIn('Índice', first)
-                self.assertIn('Tema 0', first)
-                self.assertGreaterEqual(text.count(f'Tema {count - 1}'), 2)
-                info = subprocess.check_output(['pdfinfo', str(pdf)], text=True,
-                                               encoding='utf-8', errors='replace')
-                pages = int(info.split('Pages:')[1].splitlines()[0])
-                self.assertLess(pages, 30)
+        def convert(directory, count):
+            source = Path(directory) / f'indice-{count}.md'
+            source.write_text('# Proba do índice\n\n' + '\n\n'.join(
+                f'## Tema {number}\n\nTexto de proba.' for number in range(count)))
+            # Un índice que non remata córtao o propio md2pdf
+            result = subprocess.run(
+                [sys.executable, '-m', 'md2pdf', str(source), '--timeout', '45'],
+                cwd=TEMPLATE.parent, capture_output=True, text=True)
+            return source.with_suffix('.pdf'), result
+
+        with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor() as pool:
+            jobs = {count: pool.submit(convert, temp, count) for count in (3, 70)}
+            for count, job in jobs.items():
+                with self.subTest(entries=count):
+                    pdf, result = job.result()
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    text = subprocess.check_output(
+                        ['pdftotext', '-layout', str(pdf), '-'], text=True)
+                    first = text.split('\f')[0]
+                    self.assertIn('Proba do índice', first)
+                    self.assertIn('Índice', first)
+                    self.assertIn('Tema 0', first)
+                    self.assertGreaterEqual(text.count(f'Tema {count - 1}'), 2)
+                    info = subprocess.check_output(['pdfinfo', str(pdf)], text=True,
+                                                   encoding='utf-8', errors='replace')
+                    pages = int(info.split('Pages:')[1].splitlines()[0])
+                    self.assertLess(pages, 30)
 
 
 if __name__ == '__main__':

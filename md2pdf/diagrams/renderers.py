@@ -1,19 +1,18 @@
-"""Adaptadores dos CLI Mermaid, D2 e Graphviz."""
+"""Mermaid, D2 e Graphviz a través dos seus programas de liña de ordes."""
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
-import tempfile
-from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
 
-from .base import BaseRenderer, RenderContext
+from ..process import run as run_process
+from .base import (BOOLEAN, NUMBER, PNG_SCALE, BaseRenderer, RenderContext,
+                   run_tool)
 from .common import TARGET_FONT_PT
+from .vegalite import VegaLiteRenderer
 
 # Source Sans 3 é a sans do documento (cabeceiras das táboas). Graphviz
 # (Pango) le «Source Sans 3» como familia «Source Sans» de 3 pt e cae noutra
@@ -21,44 +20,6 @@ from .common import TARGET_FONT_PT
 # porque un identificador non pode comezar por díxito.
 DOT_FONT = 'Source Sans 3,sans-serif'
 CSS_FONT = '"Source Sans 3", sans-serif'
-
-MERMAID_THEMES = frozenset({
-    'base', 'dark', 'default', 'forest', 'neutral',
-    'neo', 'neo-dark', 'redux', 'redux-dark', 'redux-color', 'redux-dark-color', 'null',
-})
-MERMAID_LAYOUTS = frozenset({'dagre', 'elk', 'tidy-tree'})
-MERMAID_LOOKS = frozenset({'classic', 'handDrawn'})
-
-D2_LAYOUTS = frozenset({'dagre', 'elk', 'tala'})
-
-GRAPHVIZ_LAYOUTS = frozenset({
-    'dot', 'neato', 'fdp', 'sfdp', 'circo', 'twopi', 'osage', 'patchwork',
-})
-
-
-def _run(command: list[str], timeout: int, env: dict[str, str] | None = None,
-         cwd: Path | None = None) -> str:
-    try:
-        result = subprocess.run(
-            command,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            # As mensaxes dos programas de Windows poden vir en cp1252
-            encoding='utf-8',
-            errors='replace',
-            timeout=timeout,
-            env=env,
-            cwd=cwd,
-        )
-    except subprocess.TimeoutExpired:
-        return f'colgouse (timeout {timeout}s)'
-    except OSError as error:
-        return f'erro ao executar: {error}'
-    if result.returncode:
-        detail = (result.stderr or result.stdout or '').strip()
-        return f'devolveu {result.returncode}: {detail[:300]}'
-    return ''
 
 
 @lru_cache(maxsize=None)
@@ -69,231 +30,138 @@ def _mmdc_supports_pdf_fit(executable: str) -> bool:
     chamada que vai fallar. Se a axuda non responde, próbase coa opción.
     """
     try:
-        result = subprocess.run([executable, '--help'], stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, encoding='utf-8',
-                                errors='replace', timeout=30)
+        result = run_process([executable, '--help'], timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return True
-    return '--pdfFit' in (result.stdout + result.stderr)
+    return '--pdfFit' in result.stdout + result.stderr
 
 
-@dataclass(frozen=True)
 class MermaidRenderer(BaseRenderer):
-    name: str = 'mermaid'
-    languages: tuple[str, ...] = ('mermaid',)
-    executable_names: tuple[str, ...] = ('mmdc', 'mmdc.cmd', 'mmdc.exe')
-    render_tag: str = 'v6'
-    font_px: float = 16.0
-    boolean_flags: frozenset[str] = field(default_factory=frozenset)
-    allowed_options: frozenset[str] = field(
-        default_factory=lambda: frozenset({'theme', 'layout', 'look'})
-    )
-    render_option_keys: frozenset[str] = field(
-        default_factory=lambda: frozenset({'theme', 'layout', 'look'})
-    )
-
-    def missing_message(self, count: int) -> str:
-        return (
-            f'{count} diagrama(s) mermaid pero `mmdc` non está instalado. '
-            'Instala con: pacman -S mermaid-cli (Arch) ou npm install -g @mermaid-js/mermaid-cli'
-        )
-
-    def validate_option(self, key: str, value: Any) -> str:
-        if key not in self.allowed_options:
-            raise ValueError(f'opción non admitida para {self.name}: {key}')
-        if not isinstance(value, (str, int, float)) or isinstance(value, bool):
-            raise ValueError(f'valor incorrecto de {key}')
-        val = str(value)
-        if key == 'layout' and val not in MERMAID_LAYOUTS:
-            raise ValueError(f'layout non admitido: {val}')
-        if key == 'theme' and val not in MERMAID_THEMES:
-            raise ValueError(f'tema de Mermaid non admitido: {val}')
-        if key == 'look' and val not in MERMAID_LOOKS:
-            raise ValueError(f'look de Mermaid non admitido: {val}')
-        return val
+    name = 'mermaid'
+    label = 'Mermaid'
+    languages = ('mermaid',)
+    executable_names = ('mmdc', 'mmdc.cmd', 'mmdc.exe')
+    missing = ('`mmdc` non está instalado. Instala con: pacman -S mermaid-cli (Arch) '
+               'ou npm install -g @mermaid-js/mermaid-cli')
+    options = {
+        'theme': frozenset({'base', 'dark', 'default', 'forest', 'neutral', 'neo',
+                            'neo-dark', 'redux', 'redux-dark', 'redux-color',
+                            'redux-dark-color', 'null'}),
+        'layout': frozenset({'dagre', 'elk', 'tidy-tree'}),
+        'look': frozenset({'classic', 'handDrawn'}),
+    }
+    render_tag = 'v7'
+    external_files = re.compile(r'<img\b|!\[|\bimg\s*:', re.IGNORECASE)
 
     def render(self, executable: str, context: RenderContext,
                content: str, output_path: Path) -> str:
-        source = output_path.with_suffix('.mmd')
-        mermaid_config = output_path.parent / f'{output_path.stem}-mermaid-config.json'
-        config = context.cache_dir / 'puppeteer-config.json'
-        if not config.exists():
-            config.write_text('{"args":["--no-sandbox","--disable-setuid-sandbox"]}', encoding='utf-8')
-        cfg: dict[str, Any] = {
-            'fontFamily': CSS_FONT,
-            'fontSize': 16,
-            'themeVariables': {
-                'fontFamily': CSS_FONT,
-                'fontSize': '16px',
-            }
-        }
-        if 'theme' in context.options:
-            cfg['theme'] = context.options['theme']
-        if 'layout' in context.options:
-            cfg['layout'] = context.options['layout']
-        if 'look' in context.options:
-            cfg['look'] = context.options['look']
-        mermaid_config.write_text(json.dumps(cfg), encoding='utf-8')
+        directory = output_path.parent
+        source = directory / 'diagram.mmd'
         source.write_text(content, encoding='utf-8')
-        command = [
-            executable, '-i', str(source), '-o', str(output_path),
-            '-b', 'transparent', '-q',
-            '--puppeteerConfigFile', str(config),
-            '-c', str(mermaid_config),
-        ]
-        if 'theme' in context.options:
-            command.extend(['-t', context.options['theme']])
-        if context.output_format == 'pdf' and _mmdc_supports_pdf_fit(executable):
-            command.append('--pdfFit')
-        try:
-            env = {**os.environ, 'PUPPETEER_DISABLE_HEADLESS_WARNING': '1'}
-            error = _run(command, context.timeout, env, cwd=context.source_dir)
-            if (error and '--pdfFit' in command and '--pdfFit' in error
-                    and 'unknown option' in error):
-                # Rede de seguridade se a axuda mentía ou non se puido ler.
-                command = [arg for arg in command if arg != '--pdfFit']
-                error = _run(command, context.timeout, env, cwd=context.source_dir)
-            return f'mmdc {error}' if error else ''
-        finally:
-            source.unlink(missing_ok=True)
-            mermaid_config.unlink(missing_ok=True)
+        # Sen isto, Chromium non arranca onde non hai espazos de nomes de usuario
+        browser = directory / 'puppeteer-config.json'
+        browser.write_text('{"args":["--no-sandbox","--disable-setuid-sandbox"]}',
+                           encoding='utf-8')
+        config = directory / 'mermaid-config.json'
+        config.write_text(json.dumps({
+            'fontFamily': CSS_FONT, 'fontSize': 16,
+            'themeVariables': {'fontFamily': CSS_FONT, 'fontSize': '16px'},
+            **context.options,
+        }), encoding='utf-8')
+
+        command = [executable, '-i', str(source), '-o', str(output_path),
+                   '-b', 'transparent', '-q',
+                   '--puppeteerConfigFile', str(browser), '-c', str(config)]
+        if context.output_format == 'png':
+            command += ['-s', str(PNG_SCALE)]
+        env = {'PUPPETEER_DISABLE_HEADLESS_WARNING': '1'}
+        pdf_fit = context.output_format == 'pdf' and _mmdc_supports_pdf_fit(executable)
+        error = run_tool(command + ['--pdfFit'] * pdf_fit, context, env=env)
+        if pdf_fit and '--pdfFit' in error and 'unknown option' in error:
+            # Rede de seguridade se a axuda mentía ou non se puido ler
+            error = run_tool(command, context, env=env)
+        return f'mmdc {error}' if error else ''
 
 
-@dataclass(frozen=True)
 class D2Renderer(BaseRenderer):
-    name: str = 'd2'
-    languages: tuple[str, ...] = ('d2',)
-    executable_names: tuple[str, ...] = ('d2', 'd2.exe')
-    render_tag: str = 'v2'
-    font_px: float = 16.0
-    boolean_flags: frozenset[str] = field(default_factory=lambda: frozenset({'sketch'}))
-    allowed_options: frozenset[str] = field(
-        default_factory=lambda: frozenset({'layout', 'theme', 'sketch', 'pad', 'dark-theme'})
-    )
-    render_option_keys: frozenset[str] = field(
-        default_factory=lambda: frozenset({'layout', 'theme', 'sketch', 'pad', 'dark-theme'})
-    )
+    name = 'd2'
+    label = 'D2'
+    languages = ('d2',)
+    executable_names = ('d2', 'd2.exe')
+    missing = '`d2` non está instalado'
+    options = {
+        'layout': frozenset({'dagre', 'elk', 'tala'}),
+        'theme': NUMBER, 'dark-theme': NUMBER, 'pad': NUMBER, 'sketch': BOOLEAN,
+    }
+    render_tag = 'v3'
+    # Importacións (...@ficheiro, x: @ficheiro) e iconas
+    external_files = re.compile(r'(?<!\w)@|\bicon\s*:|<img\b|!\[', re.IGNORECASE)
 
-    def missing_message(self, count: int) -> str:
-        return f'{count} diagrama(s) D2 pero `d2` non está instalado'
-
-    def validate_option(self, key: str, value: Any) -> str:
-        if key not in self.allowed_options:
-            raise ValueError(f'opción non admitida para {self.name}: {key}')
-        if key == 'sketch':
-            if isinstance(value, bool):
-                val = 'true' if value else 'false'
-            elif isinstance(value, (str, int, float)):
-                val = str(value).lower()
-            else:
-                raise ValueError(f'valor incorrecto de sketch: {value}')
-            if val not in {'true', 'false', '1', '0'}:
-                raise ValueError(f'valor incorrecto de sketch: {value}')
-            return val
-
-        if not isinstance(value, (str, int, float)) or isinstance(value, bool):
-            raise ValueError(f'valor incorrecto de {key}')
-        val = str(value)
-        if key == 'layout' and val not in D2_LAYOUTS:
-            raise ValueError(f'layout non admitido: {val}')
-        if key in ('theme', 'dark-theme') and not re.fullmatch(r'\d{1,4}', val):
-            raise ValueError(f'{key} debe ser un identificador numérico de D2')
-        if key == 'pad' and not re.fullmatch(r'\d{1,4}', val):
-            raise ValueError('pad debe ser un número de píxeles')
-        return val
+    def format_for(self, fmt: str) -> str:
+        # O seu PDF é unha lámina de 8×8 polgadas, cun PNG no medio e unha raia
+        # de cabeceira: o diagrama saía rodeado dun gran espazo en branco.
+        return 'png' if fmt == 'pdf' else fmt
 
     def render(self, executable: str, context: RenderContext,
                content: str, output_path: Path) -> str:
-        if context.source_dir:
-            with tempfile.NamedTemporaryFile(
-                dir=context.source_dir,
-                prefix='.md2pdf-',
-                suffix='.d2',
-                delete=False,
-            ) as temporary:
-                source = Path(temporary.name)
-        else:
-            source = output_path.with_suffix('.d2')
-        try:
-            source.write_text(content, encoding='utf-8')
-            command = [executable, '--theme=' + context.options.get('theme', '0')]
-            if 'layout' in context.options:
-                command.append('--layout=' + context.options['layout'])
-            if context.options.get('sketch') in ('true', '1'):
-                command.append('--sketch')
-            if 'pad' in context.options:
-                command.append('--pad=' + context.options['pad'])
-            if 'dark-theme' in context.options:
-                command.append('--dark-theme=' + context.options['dark-theme'])
-            command.extend([str(source), str(output_path)])
-            error = _run(command, context.timeout, cwd=context.source_dir)
-            return f'd2 {error}' if error else ''
-        finally:
-            source.unlink(missing_ok=True)
+        # A marxe propia de D2 é de 100 px por cada lado
+        options = {'theme': '0', 'pad': '5', **context.options}
+        command = [executable, *(f'--{key}={options[key]}'
+                                 for key in ('theme', 'layout', 'pad', 'dark-theme')
+                                 if key in options)]
+        if options.get('sketch') in ('true', '1'):
+            command.append('--sketch')
+        if context.output_format == 'png':
+            command.append(f'--scale={PNG_SCALE / 2}')      # 1 xa son 2 px por unidade
+        # Pola entrada estándar, as importacións relativas búscanse no cartafol
+        # do documento sen ter que escribir nada nel.
+        error = run_tool([*command, '-', str(output_path)], context, input=content)
+        return f'd2 {error}' if error else ''
 
 
-@dataclass(frozen=True)
 class GraphvizRenderer(BaseRenderer):
-    name: str = 'graphviz'
-    languages: tuple[str, ...] = ('dot', 'graphviz')
-    executable_names: tuple[str, ...] = ('dot', 'dot.exe')
-    render_tag: str = 'v5'
-    font_px: float = TARGET_FONT_PT
-    boolean_flags: frozenset[str] = field(default_factory=frozenset)
-    allowed_options: frozenset[str] = field(
-        default_factory=lambda: frozenset({'layout'})
-    )
-    render_option_keys: frozenset[str] = field(
-        default_factory=lambda: frozenset({'layout'})
-    )
+    name = 'graphviz'
+    label = 'Graphviz'
+    languages = ('dot', 'graphviz')
+    executable_names = ('dot', 'dot.exe')
+    missing = '`dot` non está instalado'
+    options = {
+        'layout': frozenset({'dot', 'neato', 'fdp', 'sfdp', 'circo', 'twopi',
+                             'osage', 'patchwork'}),
+    }
+    render_tag = 'v6'
+    external_files = re.compile(r'\b(?:image|imagepath|shapefile|src)\s*=', re.IGNORECASE)
 
     def font_px_for(self, fmt: str) -> float:
-        # -Nfontsize son PUNTOS. En PDF e PNG natural_size_px devolve px
-        # (pt/0.75); no SVG de Graphviz o viewBox xa vai en pt, polo que alí
-        # vale o valor tal cal. Renderízase xa ao tamaño final: a escala é 1
-        # e as frechas e marxes non medran co texto.
-        return self.font_px / 0.75 if fmt in ('pdf', 'png') else self.font_px
-
-    def missing_message(self, count: int) -> str:
-        return f'{count} diagrama(s) DOT pero `dot` non está instalado'
-
-    def validate_option(self, key: str, value: Any) -> str:
-        if key not in self.allowed_options:
-            raise ValueError(f'opción non admitida para {self.name}: {key}')
-        if not isinstance(value, (str, int, float)) or isinstance(value, bool):
-            raise ValueError(f'valor incorrecto de {key}')
-        val = str(value)
-        if key == 'layout' and val not in GRAPHVIZ_LAYOUTS:
-            raise ValueError(f'layout non admitido: {val}')
-        return val
+        # Os 12 pt de -Nfontsize son 16 px, pero o viewBox do SVG vai en pt.
+        # Debúxase xa ao tamaño final: a escala é 1 e as frechas e as marxes non
+        # medran co texto.
+        return TARGET_FONT_PT if fmt == 'svg' else super().font_px_for(fmt)
 
     def render(self, executable: str, context: RenderContext,
                content: str, output_path: Path) -> str:
-        source = output_path.with_suffix('.dot')
+        source = output_path.with_name('diagram.dot')
         source.write_text(content, encoding='utf-8')
-        try:
-            command = [
-                executable, f'-T{context.output_format}',
-                '-Gmargin=0',
-                f'-Gfontname={DOT_FONT}', f'-Nfontname={DOT_FONT}', f'-Efontname={DOT_FONT}',
-                # Un só tamaño: a xerarquía, se fai falta, márcase con negra ou cor.
-                *(f'-{kind}fontsize={TARGET_FONT_PT}' for kind in 'GNE'),
-            ]
-            if 'layout' in context.options:
-                command.append('-K' + context.options['layout'])
-            command.extend(['-o', str(output_path), str(source)])
-            error = _run(command, context.timeout, cwd=context.source_dir)
-            if error:
-                return f'dot {error}'
-            if context.output_format == 'pdf':
-                crop = shutil.which('pdfcrop')
-                if crop:
-                    _run([crop, '--margins', '0 0 0 7', str(output_path), str(output_path)], context.timeout)
-            return ''
-        finally:
-            source.unlink(missing_ok=True)
+        command = [
+            executable, f'-T{context.output_format}', '-Gmargin=0',
+            *(f'-{kind}fontname={DOT_FONT}' for kind in 'GNE'),
+            # Un só tamaño: a xerarquía, se fai falta, márcase con negra ou cor.
+            *(f'-{kind}fontsize={TARGET_FONT_PT}' for kind in 'GNE'),
+        ]
+        if 'layout' in context.options:
+            command.append('-K' + context.options['layout'])
+        if context.output_format == 'png':
+            command.append(f'-Gdpi={96 * PNG_SCALE}')
+        error = run_tool([*command, '-o', str(output_path), str(source)], context)
+        if error:
+            return f'dot {error}'
+        crop = shutil.which('pdfcrop') if context.output_format == 'pdf' else None
+        if crop:
+            # pdfcrop deixa os seus temporais no cartafol no que se executa
+            run_tool([crop, '--margins', '0 0 0 7', str(output_path), str(output_path)],
+                     context, cwd=output_path.parent)
+        return ''
 
 
-from .vegalite import VegaLiteRenderer
-
-RENDERERS = (MermaidRenderer(), D2Renderer(), GraphvizRenderer(), VegaLiteRenderer())
+RENDERERS: tuple[BaseRenderer, ...] = (
+    MermaidRenderer(), D2Renderer(), GraphvizRenderer(), VegaLiteRenderer())

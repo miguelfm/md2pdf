@@ -49,6 +49,9 @@ $if(monofont)$
 \setmonofont[$if(monofontoptions)$$monofontoptions$,$endif$Scale=MatchLowercase]{$monofont$}
 $endif$
 
+% Pandoc usa \square e \boxtimes nas listas de tarefas: sen amssymb, un - [ ]
+% impedía xerar o PDF.
+\usepackage{amsmath,amssymb}
 % unicode-math: substitúe as fontes CM matemáticas por STIX Two Math
 % (OpenType, uni=yes, emb=yes). Cargado despois de fontspec con no-math.
 \usepackage[math-style=ISO,bold-style=ISO]{unicode-math}
@@ -92,7 +95,7 @@ $endif$%
   $if(title)$pdftitle={$title$},$endif$%
   $if(author)$pdfauthor={$for(author)$$author$$sep$, $endfor$},$endif$%
   $if(subject)$pdfsubject={$subject$},$endif$%
-  $if(keywords)$pdfkeywords={$keywords$}$endif$%
+  $if(keywords)$pdfkeywords={$for(keywords)$$keywords$$sep$, $endfor$}$endif$%
 }
 
 % ── Gráficos ─────────────────────────────────────────────────
@@ -118,6 +121,21 @@ $endif$%
 % makesavenoteenv: permite notas ao pé dentro de longtable
 \usepackage{footnotehyper}
 \makesavenoteenv{longtable}
+% Desde a versión 3.12, Pandoc separa as notas das táboas: a chamada queda na
+% cela e o texto vai detrás da táboa. Son as definicións do seu template.
+\makeatletter
+\protected\def\pandocfootnotemark#1{\footnotemark{}%
+  \expandafter\xdef\csname pandoc@fn@#1\endcsname{%
+    \noexpand\pandoc@fnrestore
+    {\unexpanded\expandafter{\@thefnmark}}%
+    {\ifdefined\Hy@footnote@currentHref
+       \unexpanded\expandafter{\Hy@footnote@currentHref}\fi}}}
+\def\pandoc@fnrestore#1#2{%
+  \gdef\@thefnmark{#1}%
+  \ifdefined\Hy@footnote@currentHref\gdef\Hy@footnote@currentHref{#2}\fi}
+\newcommand\pandocfootnotetext[1]{%
+  \csname pandoc@fn@#1\endcsname\@footnotetext}
+\makeatother
 
 % ── Etoolbox ─────────────────────────────────────────────────
 % Necesario para \AfterEndPreamble, \AtBeginEnvironment, \pretocmd
@@ -168,8 +186,8 @@ $if(toc)$
 $endif$
 
 % ── Metadatos KOMA (sen \maketitle — usamos portada propia) ──
-% Necesario para que \@title estea dispoñible nos snippets -B
-$if(title)$\title{$title$}$endif$%
+% Necesario para que \@title estea dispoñible nos snippets -B, tamén baleiro
+\title{$if(title)$$title$$endif$}%
 \date{}%
 
 

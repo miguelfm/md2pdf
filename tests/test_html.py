@@ -59,10 +59,10 @@ class HtmlEngineTests(unittest.TestCase):
         self.assertIn('--toc', cmd)
         self.assertIn('night-mode=true', cmd)
         self.assertIn('md2pdf.css', joined)
-        self.assertIn('figure-captions.lua', joined)
-        self.assertIn('html.lua', joined)
-        self.assertLess(joined.index('figure-captions.lua'),
-                        joined.index('html.lua'))
+        filters = [Path(cmd[i + 1]).name for i, arg in enumerate(cmd)
+                   if arg == '--lua-filter']
+        self.assertLess(filters.index('figure-captions.lua'),
+                        filters.index('html.lua'))
 
     @unittest.skipUnless(shutil.which('pandoc'), 'pandoc non instalado')
     def test_full_html_conversion_preserves_core_features(self):

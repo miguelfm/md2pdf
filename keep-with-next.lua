@@ -1,7 +1,7 @@
 -- keep-with-next.lua — Manter un parágrafo de entrada co bloque que presenta.
 -- Só na saída LaTeX. Un parágrafo de entrada remata en dous puntos e vai xusto
--- antes dun bloque de código ou dunha lista. Sen protección, se o bloque non
--- cabe ao pé da páxina, o parágrafo queda só e o bloque pasa á seguinte:
+-- antes dun bloque de código, dunha lista ou dunha figura. Sen protección, se o
+-- bloque non cabe ao pé da páxina, o parágrafo queda só e o bloque pasa á seguinte:
 -- keep-code.lua fai indivisíbeis os bloques curtos, e as listas empezan cunha
 -- penalización que favorece o salto.
 --
@@ -15,7 +15,9 @@
 -- varias. Contar só as liñas da fonte deixaba a reserva curta: o parágrafo
 -- quedaba na páxina e o bloque, indivisíbel, pasaba enteiro á seguinte.
 -- Se a reserva non cabe, o salto vai antes do parágrafo. As táboas trátaas
--- small-table.lua coa mesma regra, porque xa calcula a súa altura.
+-- small-table.lua coa mesma regra, porque xa calcula a súa altura. Unha figura
+-- non se parte: abonda con prohibir o salto entre ela e o parágrafo, e TeX, que
+-- sabe canto mide, busca un punto anterior.
 --
 -- Se o parágrafo vai despois dunha ou máis cabeceiras, a reserva vai antes da
 -- primeira, como en small-table.lua: entre a cabeceira e o parágrafo,
@@ -125,6 +127,16 @@ local function next_lines(block)
   return nil
 end
 
+-- Unha figura, ou unha imaxe soa; os diagramas sen pé van entre dous bloques
+-- en bruto que os centran.
+local function is_figure(block, following)
+  if block.t == 'RawBlock' and block.text:match('^\\begingroup\\centering') then
+    block = following
+  end
+  return block and (block.t == 'Figure' or block.t == 'Para'
+    and #block.content == 1 and block.content[1].t == 'Image')
+end
+
 local function insert_needspace(out, needed)
   local pos = #out + 1
   -- Non sobe por riba dun título de nivel 1: con --shift-heading-level-by=-1
@@ -160,6 +172,9 @@ local function blocks(list)
       end
     end
     out:insert(block)
+    if nxt and is_lead_in(block) and is_figure(nxt, list[i + 2]) then
+      out:insert(pandoc.RawBlock('latex', '\\nopagebreak'))
+    end
   end
   return out
 end

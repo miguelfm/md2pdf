@@ -2,16 +2,19 @@
 
 from pathlib import Path
 
-from ..assets import (
-    _find_attach_filter,
-    _find_compact_code_filter,
-    _find_html_css,
-    _find_html_filter,
-    _find_javadoc_syntax,
-    _find_term_pairs_filter,
-    _find_terminal_blocks_filter,
+from ..assets import require_asset
+from ..config import _pandoc_math_flag
+from .common import filter_args, highlight_args, metadata_args, structure_args
+
+FILTERS = (
+    'term-pairs.lua',         # listas «termo: explicación» → definicións
+    'raw-html.lua',           # avisa das etiquetas que non son HTML
+    'figure-captions.lua',    # numeración e referencias @fig: @tbl:
+    'terminal-blocks.lua',    # clase dos bloques de terminal
+    'compact-code.lua',       # clase dos bloques .compact
+    'attach.lua',             # ligazóns ao ficheiro con download
+    'html.lua',               # callouts, táboas e accesibilidade
 )
-from ..config import INSTALL_DIR, _pandoc_highlight_flag, _pandoc_math_flag
 
 
 def build_html_cmd(
@@ -23,20 +26,19 @@ def build_html_cmd(
     section_numbering: str,
     lang: str,
     highlight: str,
+    *,
     callouts: bool = True,
-    author: str | None = None,
-    keywords: str | None = None,
-    subject: str | None = None,
-    title: str | None = None,
-    activity: str | None = None,
+    plain: bool = False,
     print_mode: bool = False,
     night_mode: bool = False,
-    plain_mode: bool = False,
-    serif_mode: bool = False,
+    serif: bool = False,
     source_dir: str | None = None,
-    **kwargs,
+    meta: dict[str, str] | None = None,
+    filter_options: dict[str, str] | None = None,
+    **_unused,
 ) -> list[str]:
     """Constrúe o comando Pandoc para un HTML5 autocontido e responsive."""
+    meta = meta or {}
     cmd = [
         'pandoc', tmp_path,
         '-o', output_path,
@@ -48,79 +50,23 @@ def build_html_cmd(
         _pandoc_math_flag('mathml'),
         f'--template={template}',
         '-V', f'lang={lang}',
-        f'{_pandoc_highlight_flag()}={highlight}',
+        '--css', str(require_asset('md2pdf.css')),
     ]
-
-    # Sintaxe Javadoc corrixida (ver javadoc.xml)
-    javadoc_syntax = _find_javadoc_syntax()
-    if javadoc_syntax:
-        cmd.append(f'--syntax-definition={javadoc_syntax}')
-
-    css = _find_html_css()
-    if css:
-        cmd.extend(['--css', str(css)])
-
-    term_pairs = _find_term_pairs_filter()
-    if term_pairs:
-        cmd.extend(['--lua-filter', str(term_pairs)])
-
-    # Primeiro normalizamos os pés de figura herdados (imaxe seguida de
-    # ``*Figura N. ...*``) á representación Figure de Pandoc. O filtro HTML
-    # engade despois a numeración e resolve as referencias internas.
-    figure_captions = INSTALL_DIR / 'figure-captions.lua'
-    if figure_captions.exists():
-        cmd.extend(['--lua-filter', str(figure_captions)])
-
-    terminal_blocks: bool = kwargs.get('terminal_blocks', True)
-    terminal_filter = _find_terminal_blocks_filter()
-    if terminal_filter:
-        cmd.extend(['--lua-filter', str(terminal_filter)])
-        if not terminal_blocks:
-            cmd.extend(['--metadata', 'terminal-blocks=false'])
-
-    compact_filter = _find_compact_code_filter()
-    if compact_filter:
-        cmd.extend(['--lua-filter', str(compact_filter)])
-
-    # Ficheiros adxuntos: no HTML, ligazóns ao ficheiro con download
-    attach_filter = _find_attach_filter()
-    if attach_filter:
-        cmd.extend(['--lua-filter', str(attach_filter)])
-
-    html_filter = _find_html_filter()
-    if html_filter:
-        cmd.extend(['--lua-filter', str(html_filter)])
-
     if source_dir:
         cmd.append(f'--resource-path={source_dir}')
-
-    if toc:
-        cmd.extend(['--toc', f'--toc-depth={toc_depth}'])
-    if section_numbering:
-        cmd.append('--number-sections')
-
-    # Variables de presentación usadas polo template/CSS.
-    if print_mode:
-        cmd.extend(['-V', 'print-mode=true'])
-    if night_mode:
-        cmd.extend(['-V', 'night-mode=true'])
-    if plain_mode:
-        cmd.extend(['-V', 'plain-mode=true'])
-    if serif_mode:
-        cmd.extend(['-V', 'serif-mode=true'])
-
-    # O filtro HTML consulta esta marca para respectar --no-callouts.
-    cmd.extend(['--metadata', f'md2pdf-callouts={str(callouts).lower()}'])
-
-    # Metadatos extraídos do front matter e metadata.yml.
-    for key, value in (
-        ('title', title),
-        ('author', author),
-        ('keywords', keywords),
-        ('subject', subject),
-        ('activity', activity),
-    ):
-        if value:
-            cmd.extend(['--metadata', f'{key}={value}'])
-
+    # Variables de presentación que usan o template e o CSS
+    for name, active in (('print-mode', print_mode), ('night-mode', night_mode),
+                         ('plain-mode', plain), ('serif-mode', serif)):
+        if active:
+            cmd += ['-V', f'{name}=true']
+    cmd += highlight_args(highlight)
+    cmd += structure_args(toc, toc_depth, section_numbering)
+    cmd += filter_args(FILTERS)
+    cmd += metadata_args({
+        # html.lua respecta así --no-callouts
+        'md2pdf-callouts': callouts,
+        **(filter_options or {}),
+        **{key: meta.get(key) for key in
+           ('title', 'author', 'keywords', 'subject', 'activity')},
+    })
     return cmd

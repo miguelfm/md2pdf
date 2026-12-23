@@ -146,7 +146,7 @@ class MermaidPdfFitTests(unittest.TestCase):
 
     def with_help(self, text: str):
         completed = subprocess.CompletedProcess([], 0, stdout=text, stderr='')
-        return mock.patch.object(renderers.subprocess, 'run', return_value=completed)
+        return mock.patch.object(renderers, 'run_process', return_value=completed)
 
     def test_old_mmdc_keeps_pdf_fit(self):
         with self.with_help('  -f, --pdfFit   Scale PDF to fit chart\n'):
@@ -157,7 +157,7 @@ class MermaidPdfFitTests(unittest.TestCase):
             self.assertFalse(renderers._mmdc_supports_pdf_fit('mmdc'))
 
     def test_unreadable_help_tries_pdf_fit(self):
-        with mock.patch.object(renderers.subprocess, 'run', side_effect=OSError):
+        with mock.patch.object(renderers, 'run_process', side_effect=OSError):
             self.assertTrue(renderers._mmdc_supports_pdf_fit('mmdc'))
 
 

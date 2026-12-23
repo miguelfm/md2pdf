@@ -1,0 +1,24 @@
+% md2pdf-print.tex — Modo impresión (--print): sen fondos nin cores
+% Cárgase despois de md2pdf-preamble.tex e sobrescribe as súas definicións.
+\renewcommand{\toctitlecolor}{black}
+\definecolor{code-bg}{RGB}{255,255,255}
+\definecolor{code-border}{RGB}{180,180,180}
+\definecolor{terminal-bg}{HTML}{F2F2F2}
+\definecolor{terminal-border}{RGB}{140,140,140}
+\definecolor{inline-bg}{RGB}{255,255,255}
+\definecolor{inline-fg}{RGB}{0,0,0}
+\definecolor{heading-section}{RGB}{0,0,0}
+% Callouts: fondo branco, borde gris; código en liña transparente
+\renewcommand{\mdpdftaskborder}{0.55 0.55 0.55}
+\renewcommand{\mdpdftaskbg}{1 1 1}
+\AtBeginDocument{%
+  \tcbset{
+    md2pdf-callout/.style={
+      colback=white,
+      colframe=black!55,
+    },
+    md2pdf-inline-style/.style={
+      blankest,
+    }
+  }%
+}

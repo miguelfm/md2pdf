@@ -66,8 +66,8 @@ class LinkTests(unittest.TestCase):
                            '-V', 'colorlinks=true', '-V', 'urlcolor='+color,
                            '-V', 'linkcolor='+color,
                            '--pdf-engine=pdflatex', '-o', str(directory/'links.pdf')]
-                for f in ('auto-table-widths.lua', 'small-table.lua',
-                          'callouts.lua', 'br.lua', 'hl-lines.lua', 'figure-captions.lua'):
+                for f in ('raw-html.lua', 'auto-table-widths.lua', 'figure-captions.lua',
+                          'small-table.lua', 'callouts.lua', 'hl-lines.lua'):
                     command += ['--lua-filter', str(ROOT/f)]
                 run = subprocess.run(command, input=fixture, text=True,
                                      capture_output=True, timeout=90)

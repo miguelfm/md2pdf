@@ -44,7 +44,7 @@ activity: "P1"
 """
         pdf = self._convert(md)
         doc = pymupdf.open(pdf)
-        page = doc[1]  # páxina de contido (páxina 0 é portada/TOC)
+        page = doc[-1]
         found_markers = {}
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
@@ -75,7 +75,7 @@ activity: "P2"
 """
         pdf = self._convert(md)
         doc = pymupdf.open(pdf)
-        page = doc[1]
+        page = doc[-1]
         lines = []
         for b in page.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
@@ -130,7 +130,7 @@ activity: "P3"
         # Modo nocturno: cor ámbar/tostada (#6B3A1F)
         pdf_night = self._convert(md, extra_args=['--night'])
         doc_night = pymupdf.open(pdf_night)
-        page_night = doc_night[1]
+        page_night = doc_night[-1]
         color_night = None
         for b in page_night.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
@@ -142,7 +142,7 @@ activity: "P3"
         # Modo impresión: negro puro (0x0)
         pdf_print = self._convert(md, extra_args=['--print'])
         doc_print = pymupdf.open(pdf_print)
-        page_print = doc_print[1]
+        page_print = doc_print[-1]
         color_print = None
         for b in page_print.get_text("dict")["blocks"]:
             for l in b.get("lines", []):

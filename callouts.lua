@@ -36,65 +36,20 @@ Require tcolorbox no preámbulo LaTeX (md2pdf-preamble.tex):
     \tcbuselibrary{skins,breakable}
 --]]
 
--- Paleta apagada/elegante (cores con nome para compatibilidade con \color{})
--- Os valores RGB defínense en colordefs e úsanse polo nome en colframe/colback/\color
-local CALLOUT_STYLES = {
-    note      = { label = 'Nota',     colorname = 'calloutNoteFrame',
-                  backdef  = '\\definecolor{calloutNoteBack}{RGB}{220,232,248}',
-                  framedef = '\\definecolor{calloutNoteFrame}{RGB}{42,98,160}',
-                  colback  = 'calloutNoteBack',  colframe = 'calloutNoteFrame' },
-    nota      = { label = 'Nota',     colorname = 'calloutNoteFrame',
-                  backdef  = '\\definecolor{calloutNoteBack}{RGB}{220,232,248}',
-                  framedef = '\\definecolor{calloutNoteFrame}{RGB}{42,98,160}',
-                  colback  = 'calloutNoteBack',  colframe = 'calloutNoteFrame' },
-    tip       = { label = 'Consello', colorname = 'calloutTipFrame',
-                  backdef  = '\\definecolor{calloutTipBack}{RGB}{215,238,218}',
-                  framedef = '\\definecolor{calloutTipFrame}{RGB}{34,120,60}',
-                  colback  = 'calloutTipBack',   colframe = 'calloutTipFrame' },
-    consello  = { label = 'Consello', colorname = 'calloutTipFrame',
-                  backdef  = '\\definecolor{calloutTipBack}{RGB}{215,238,218}',
-                  framedef = '\\definecolor{calloutTipFrame}{RGB}{34,120,60}',
-                  colback  = 'calloutTipBack',   colframe = 'calloutTipFrame' },
-    warning   = { label = 'Atención', colorname = 'calloutWarnFrame',
-                  backdef  = '\\definecolor{calloutWarnBack}{RGB}{248,232,190}',
-                  framedef = '\\definecolor{calloutWarnFrame}{RGB}{170,100,10}',
-                  colback  = 'calloutWarnBack',  colframe = 'calloutWarnFrame' },
-    atencion  = { label = 'Atención', colorname = 'calloutWarnFrame',
-                  backdef  = '\\definecolor{calloutWarnBack}{RGB}{248,232,190}',
-                  framedef = '\\definecolor{calloutWarnFrame}{RGB}{170,100,10}',
-                  colback  = 'calloutWarnBack',  colframe = 'calloutWarnFrame' },
-    danger    = { label = 'Crítico',  colorname = 'calloutDangerFrame',
-                  backdef  = '\\definecolor{calloutDangerBack}{RGB}{252,218,218}',
-                  framedef = '\\definecolor{calloutDangerFrame}{RGB}{192,30,30}',
-                  colback  = 'calloutDangerBack', colframe = 'calloutDangerFrame' },
-    perigo    = { label = 'Crítico',  colorname = 'calloutDangerFrame',
-                  backdef  = '\\definecolor{calloutDangerBack}{RGB}{252,218,218}',
-                  framedef = '\\definecolor{calloutDangerFrame}{RGB}{192,30,30}',
-                  colback  = 'calloutDangerBack', colframe = 'calloutDangerFrame' },
-    info      = { label = 'Info',     colorname = 'calloutInfoFrame',
-                  backdef  = '\\definecolor{calloutInfoBack}{RGB}{205,232,237}',
-                  framedef = '\\definecolor{calloutInfoFrame}{RGB}{20,110,130}',
-                  colback  = 'calloutInfoBack',  colframe = 'calloutInfoFrame' },
-    task      = { label = 'Tarefa',   colorname = 'calloutTaskFrame',
-                  backdef  = '\\definecolor{calloutTaskBack}{RGB}{238,242,255}',
-                  framedef = '\\definecolor{calloutTaskFrame}{RGB}{67,56,202}',
-                  colback  = 'calloutTaskBack',  colframe = 'calloutTaskFrame',
-                  is_task  = true },
-    tarefa    = { label = 'Tarefa',   colorname = 'calloutTaskFrame',
-                  backdef  = '\\definecolor{calloutTaskBack}{RGB}{238,242,255}',
-                  framedef = '\\definecolor{calloutTaskFrame}{RGB}{67,56,202}',
-                  colback  = 'calloutTaskBack',  colframe = 'calloutTaskFrame',
-                  is_task  = true },
-    taskbox   = { label = 'Tarefa',   colorname = 'calloutTaskFrame',
-                  backdef  = '\\definecolor{calloutTaskBack}{RGB}{238,242,255}',
-                  framedef = '\\definecolor{calloutTaskFrame}{RGB}{67,56,202}',
-                  colback  = 'calloutTaskBack',  colframe = 'calloutTaskFrame',
-                  is_task  = true },
-    task_box  = { label = 'Tarefa',   colorname = 'calloutTaskFrame',
-                  backdef  = '\\definecolor{calloutTaskBack}{RGB}{238,242,255}',
-                  framedef = '\\definecolor{calloutTaskFrame}{RGB}{67,56,202}',
-                  colback  = 'calloutTaskBack',  colframe = 'calloutTaskFrame',
-                  is_task  = true },
+-- Paleta apagada: fondo e marco de cada tipo, en RGB.
+local STYLES = {
+    note    = { label = 'Nota',     name = 'calloutNote',   back = '220,232,248', frame = '42,98,160' },
+    tip     = { label = 'Consello', name = 'calloutTip',    back = '215,238,218', frame = '34,120,60' },
+    warning = { label = 'Atención', name = 'calloutWarn',   back = '248,232,190', frame = '170,100,10' },
+    danger  = { label = 'Crítico',  name = 'calloutDanger', back = '252,218,218', frame = '192,30,30' },
+    info    = { label = 'Info',     name = 'calloutInfo',   back = '205,232,237', frame = '20,110,130' },
+    task    = { label = 'Tarefa',   name = 'calloutTask',   back = '238,242,255', frame = '67,56,202' },
+}
+
+-- Os mesmos nomes valen en callouts-docx.lua e html.lua.
+local ALIASES = {
+    nota = 'note', consello = 'tip', atencion = 'warning', perigo = 'danger',
+    tarefa = 'task', taskbox = 'task', task_box = 'task',
 }
 
 local task_counter = 0
@@ -111,27 +66,30 @@ end
 function Div(el)
     for _, cls in ipairs(el.classes) do
         local key   = normalize(cls)
-        local style = CALLOUT_STYLES[key]
+        local kind  = ALIASES[key] or key
+        local style = STYLES[kind]
         if style then
             local before = pandoc.RawBlock('latex',
                 -- Gancho para --print/--night: se o preámbulo non o define
                 -- (uso do filtro fóra de md2pdf), créase baleiro.
                 '\\pgfkeysifdefined{/tcb/md2pdf-callout/.@cmd}{}' ..
                 '{\\tcbset{md2pdf-callout/.style={}}}\n' ..
-                style.backdef .. '\n' .. style.framedef .. '\n' ..
+                string.format('\\definecolor{%sBack}{RGB}{%s}\n', style.name, style.back) ..
+                string.format('\\definecolor{%sFrame}{RGB}{%s}\n', style.name, style.frame) ..
                 string.format(
                     '\\Needspace{5\\baselineskip}' ..
                     '\\begin{tcolorbox}[enhanced, blanker, ' ..
-                    'colframe=%s, colback=%s, ' ..
+                    'colframe=%sFrame, colback=%sBack, ' ..
                     'borderline west={3pt}{0pt}{tcbcolframe}, ' ..
                     'left=10pt, right=6pt, top=5pt, bottom=5pt, ' ..
                     'breakable, ' ..
                     'lines before break=3, ' ..
                     'enlargepage flexible=\\baselineskip, ' ..
                     'before upper={\\textbf{\\color{tcbcolframe}%s}\\par\\smallskip}, ' ..
-                    -- Ao final para que --print/--night (lualatex.py) poidan sobrescribir colframe
+                    -- Ao final para que md2pdf-print.tex e md2pdf-night.tex
+                    -- poidan sobrescribir colframe
                     'md2pdf-callout]',
-                    style.colframe, style.colback, style.label
+                    style.name, style.name, style.label
                 )
             )
             local after = pandoc.RawBlock('latex', '\\end{tcolorbox}')
@@ -142,7 +100,7 @@ function Div(el)
                 table.insert(blocks, b)
             end
 
-            if style.is_task then
+            if kind == 'task' then
                 local raw_id = (el.identifier and el.identifier ~= '') and el.identifier
                                 or (el.attributes['id'] and el.attributes['id'] ~= '' and el.attributes['id'])
                 if not raw_id then

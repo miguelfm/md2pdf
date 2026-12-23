@@ -50,30 +50,35 @@ FONT_CANDIDATES: dict[str, list[str]] = {
     'mono':  ['Source Code Pro'],
 }
 
-_font_cache: dict[str, str] = {}
+_font_cache: dict[tuple[str, ...], str] = {}
+
+
+def _font_installed(name: str, *options: str) -> bool:
+    try:
+        result = subprocess.run(
+            ['luaotfload-tool', *options, f'--find={name}'],
+            capture_output=True, text=True, encoding='utf-8', errors='replace',
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return 'found!' in result.stdout.lower()
 
 
 def _detect_font(role: str) -> str:
-    """Detecta cal dos nomes candidatos de fonte está dispoñible no sistema."""
-    if role in _font_cache:
-        return _font_cache[role]
+    """Primeira das fontes candidatas que está instalada no sistema.
 
-    for name in FONT_CANDIDATES.get(role, []):
-        try:
-            result = subprocess.run(
-                ['luaotfload-tool', f'--find={name}'],
-                capture_output=True, text=True, encoding='utf-8', errors='replace',
-                timeout=10,
-            )
-            if 'found!' in result.stdout.lower():
-                _font_cache[role] = name
-                return name
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            pass
-
-    fallback = FONT_CANDIDATES.get(role, ['sans' if role != 'serif' else 'serif'])[0]
-    _font_cache[role] = fallback
-    return fallback
+    Consúltase o índice de fontes tal como está (--no-reload). Só se non
+    aparece ningunha se repite a busca deixando que o rexenere, porque iso
+    tarda varios segundos por cada fonte que falta.
+    """
+    candidates = tuple(FONT_CANDIDATES[role])
+    if candidates not in _font_cache:
+        _font_cache[candidates] = next(
+            (name for options in (['--no-reload'], []) for name in candidates
+             if _font_installed(name, *options)),
+            candidates[0])
+    return _font_cache[candidates]
 
 
 # ── Admonitions automáticos en cabeceiras ────────────────────
@@ -134,8 +139,8 @@ _POLYGLOSSIA_LANG: dict[str, str] = {
 
 
 def _to_polyglossia(lang: str) -> str:
-    """Converte un código ISO 639-1 ao nome de lingua para polyglossia."""
-    return _POLYGLOSSIA_LANG.get(lang.lower(), lang)
+    """Converte un código de lingua (gl, es-ES) ao nome que usa polyglossia."""
+    return _POLYGLOSSIA_LANG.get(lang.lower().replace('_', '-').split('-')[0], lang)
 
 
 # ── Pandoc ────────────────────────────────────────────────────

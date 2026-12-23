@@ -73,7 +73,7 @@ class GraphvizFontTests(unittest.TestCase):
             output = root / 'g.pdf'
             from md2pdf.diagrams.base import RenderContext
             error = GraphvizRenderer().render(shutil.which('dot'),
-                RenderContext(root, 'pdf'), source, output)
+                RenderContext('pdf'), source, output)
             self.assertEqual(error, '')
             with pymupdf.open(output) as document:
                 spans = [(span['font'], round(span['size'], 2))

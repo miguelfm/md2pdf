@@ -1,4 +1,3 @@
-import importlib.util
 import shutil
 import subprocess
 import unittest
@@ -57,17 +56,6 @@ class JavadocSyntaxTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(r'\AnnotationTok{\textless{}p\textgreater{}}', result.stdout)
         self.assertNotIn(r'\KeywordTok{p}', result.stdout)
-
-
-class JavadocSyntaxInstallTests(unittest.TestCase):
-    def test_installer_copies_javadoc_syntax(self):
-        spec = importlib.util.spec_from_file_location(
-            'install_md2pdf', ROOT / 'install-md2pdf.py',
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        files = module.DATA_FILES_REQUIRED + module.DATA_FILES_OPTIONAL
-        self.assertIn('javadoc.xml', files)
 
 
 if __name__ == '__main__':

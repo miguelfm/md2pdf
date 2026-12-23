@@ -10,16 +10,19 @@ import hashlib
 import html as html_lib
 import os
 import re
+import sys
 import tempfile
 import unicodedata
 import urllib.parse
 import xml.etree.ElementTree as ET
 import zipfile
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from dataclasses import replace as dataclass_replace
 from pathlib import Path
 
-from .converter import convert_one
-from .metadata import _extract_md_metadata, _find_metadata_file, _load_metadata_file
+from .converter import ConversionOptions, _format_size, convert_one
+from .markdown import find_heading
+from .metadata import load_metadata
 
 
 IMS_NS = 'http://www.imsglobal.org/xsd/imscp_v1p1'
@@ -49,31 +52,6 @@ def _q(tag: str) -> str:
     return f'{{{IMS_NS}}}{tag}'
 
 
-def _first_h1(text: str) -> str | None:
-    """Obtén o primeiro H1 ATX fóra de bloques fenced."""
-    in_fence = False
-    fence_char = ''
-    fence_len = 0
-    for line in text.splitlines():
-        fm = re.match(r'^\s*(`{3,}|~{3,})', line)
-        if fm:
-            marker = fm.group(1)
-            if not in_fence:
-                in_fence = True
-                fence_char = marker[0]
-                fence_len = len(marker)
-            elif marker[0] == fence_char and len(marker) >= fence_len:
-                in_fence = False
-            continue
-        if in_fence:
-            continue
-        m = re.match(r'^#(?!#)\s+(.+?)\s*$', line)
-        if m:
-            title = re.sub(r'\s+\{[^}]*\}\s*$', '', m.group(1)).strip()
-            return title or None
-    return None
-
-
 def _item_title(path: Path, no_metadata: bool = False) -> str:
     """Título curto para a navegación IMS.
 
@@ -81,18 +59,14 @@ def _item_title(path: Path, no_metadata: bool = False) -> str:
     Isto encaixa cos materiais docentes de md2pdf, onde ``activity`` adoita ser
     a etiqueta máis compacta para un menú de navegación.
     """
-    text = path.read_text(encoding='utf-8-sig')
-    meta: dict[str, str] = {}
-    if not no_metadata:
-        fm = _extract_md_metadata(text)
-        meta_file = _find_metadata_file(path)
-        if meta_file:
-            meta = {**_load_metadata_file(meta_file), **fm}
-        else:
-            meta = fm
-
-    return (meta.get('activity') or meta.get('title') or _first_h1(text)
-            or path.stem)
+    try:
+        text = path.read_text(encoding='utf-8-sig')
+    except (OSError, UnicodeDecodeError):
+        return path.stem            # convert_one() explicará o erro
+    meta = {} if no_metadata else load_metadata(path, text)[0]
+    heading = find_heading(text, 1)
+    return (meta.get('activity') or meta.get('title')
+            or (heading.title if heading else '') or path.stem)
 
 
 def _slug(stem: str) -> str:
@@ -257,127 +231,88 @@ def _rewrite_markdown_links(
     return _HREF_RE.sub(replace, html_text), warnings
 
 
+def _write_package(output_path: Path, directory: Path, items: list[ImsItem],
+                   assets: dict[Path, str]) -> None:
+    """Escribe o ZIP a carón do destino e pono no seu sitio cando está completo."""
+    partial = output_path.with_name(f'.{output_path.name}.parcial')
+    try:
+        with zipfile.ZipFile(partial, 'w', compression=zipfile.ZIP_DEFLATED,
+                             compresslevel=9) as archive:
+            archive.write(directory / 'imsmanifest.xml', 'imsmanifest.xml')
+            for item in items:
+                archive.write(directory / item.html_name, item.html_name)
+            for target, package_name in assets.items():
+                archive.write(target, package_name)
+        os.replace(partial, output_path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 def build_ims_package(
     files: list[Path],
     output_path: Path,
     template: Path,
     *,
     package_title: str | None = None,
-    toc: bool = True,
-    toc_depth: int = 3,
-    section_numbering: str = '1.1.',
-    lang: str = 'gl',
-    highlight: str = 'auto',
-    callouts: bool = True,
-    no_metadata: bool = False,
-    print_mode: bool = False,
-    night_mode: bool = False,
-    plain: bool = False,
-    strict: bool = False,
-    debug: bool = False,
+    options: ConversionOptions | None = None,
+    **overrides,
 ) -> bool:
     """Xera un ZIP IMS con un HTML autocontido por cada Markdown.
 
-    A operación é atómica: se falla calquera conversión, non se publica o ZIP.
+    Admite as mesmas opcións que convert_one(). A operación é atómica: se falla
+    calquera conversión, non se publica o ZIP.
     """
     if not files:
         return False
+    options = dataclass_replace(options or ConversionOptions(),
+                                **{**overrides, 'engine': 'html', 'titlepage': False})
 
     output_path = output_path.expanduser()
     if output_path.suffix.lower() != '.zip':
         output_path = output_path.with_suffix('.zip')
-    output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    title = package_title or output_path.stem
-    items = _build_items(files, no_metadata=no_metadata)
+    items = _build_items(files, no_metadata=options.no_metadata)
     source_to_html = {item.source: item.html_name for item in items}
-
     print(f'  📦 IMS: {len(items)} documento(s) → {output_path.name}')
 
     with tempfile.TemporaryDirectory(prefix='md2pdf-ims-') as tmpdir:
-        tmpdir_path = Path(tmpdir)
+        directory = Path(tmpdir)
         warnings: list[str] = []
         assets: dict[Path, str] = {}
-        item_files: dict[str, tuple[str, ...]] = {}
 
-        for item in items:
-            html_path = tmpdir_path / item.html_name
-            ok = convert_one(
-                input_path=item.source,
-                output_path=html_path,
-                template=template,
-                engine='html',
-                toc=toc,
-                toc_depth=toc_depth,
-                section_numbering=section_numbering,
-                lang=lang,
-                highlight=highlight,
-                titlepage=False,
-                callouts=callouts,
-                no_metadata=no_metadata,
-                print_mode=print_mode,
-                night_mode=night_mode,
-                plain=plain,
-                strict=strict,
-                debug=debug,
-            )
-            if not ok:
-                print(f'  ✗ IMS non xerado: fallou {item.source.name}.')
+        for index, item in enumerate(items):
+            html_path = directory / item.html_name
+            if not convert_one(item.source, html_path, template, options):
+                print(f'  ✗ IMS non xerado: fallou {item.source.name}.', file=sys.stderr)
                 return False
-
-            html_text = html_path.read_text(encoding='utf-8')
             used_assets: set[str] = set()
             html_text, link_warnings = _rewrite_markdown_links(
-                html_text, item.source, source_to_html, assets, used_assets,
+                html_path.read_text(encoding='utf-8'), item.source,
+                source_to_html, assets, used_assets,
             )
-            item_files[item.html_name] = tuple(sorted(used_assets))
-            warnings.extend(link_warnings)
             html_path.write_text(html_text, encoding='utf-8')
+            items[index] = dataclass_replace(item, files=tuple(sorted(used_assets)))
+            warnings.extend(link_warnings)
 
-        if warnings:
-            for warning in warnings:
-                print(f'    ⚠  IMS: {warning}')
-            if strict:
-                print('  ✗ IMS non xerado: hai ligazóns locais a Markdown '
-                      'fóra do paquete ou a ficheiros inexistentes (--strict).')
-                return False
+        for warning in warnings:
+            print(f'    ⚠  IMS: {warning}', file=sys.stderr)
+        if warnings and options.strict:
+            print('  ✗ IMS non xerado: hai ligazóns locais a Markdown fóra do '
+                  'paquete ou a ficheiros inexistentes (--strict).', file=sys.stderr)
+            return False
 
-        items = [replace(item, files=item_files.get(item.html_name, ()))
-                 for item in items]
         if assets:
             print(f'    📎 IMS: {len(assets)} recurso(s) enlazado(s) incluído(s) en {ASSET_DIR}/')
-        manifest = build_manifest(items, title)
-        (tmpdir_path / 'imsmanifest.xml').write_bytes(manifest)
-
-        tmp_zip = tempfile.NamedTemporaryFile(
-            prefix='.md2pdf-ims-', suffix='.zip',
-            dir=output_path.parent, delete=False,
-        )
-        tmp_zip_path = Path(tmp_zip.name)
-        tmp_zip.close()
+        (directory / 'imsmanifest.xml').write_bytes(
+            build_manifest(items, package_title or output_path.stem))
         try:
-            with zipfile.ZipFile(
-                tmp_zip_path, 'w', compression=zipfile.ZIP_DEFLATED,
-                compresslevel=9,
-            ) as archive:
-                archive.write(tmpdir_path / 'imsmanifest.xml', 'imsmanifest.xml')
-                for item in items:
-                    archive.write(tmpdir_path / item.html_name, item.html_name)
-                for target, package_name in assets.items():
-                    archive.write(target, package_name)
-            os.replace(tmp_zip_path, output_path)
-        finally:
-            try:
-                tmp_zip_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            _write_package(output_path, directory, items, assets)
+        except OSError as error:
+            print(f'  ✗ IMS non xerado: non se pode escribir {output_path}: '
+                  f'{error.strerror}', file=sys.stderr)
+            return False
 
-    size = output_path.stat().st_size
-    if size < 1024:
-        size_label = f'{size} B'
-    elif size < 1024 * 1024:
-        size_label = f'{size / 1024:.0f} KB'
-    else:
-        size_label = f'{size / (1024 * 1024):.1f} MB'
-    print(f'  ✓ Paquete IMS xerado: {output_path} ({size_label})')
+    print(f'  ✓ Paquete IMS xerado: {output_path} '
+          f'({_format_size(output_path.stat().st_size)})')
     return True

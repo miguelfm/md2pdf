@@ -1,29 +1,73 @@
 """
-converter.py — Conversión de ficheiros Markdown a PDF/DOCX/HTML.
+converter.py — Conversión dun ficheiro Markdown a PDF, DOCX ou HTML.
 
-Función principal: convert_one()
-Utilidade: collect_files()
+convert_one() encadea os pasos: lectura e validación, metadatos, limpeza do
+Markdown, diagramas, orde de Pandoc e comprobación da saída. Todo o que se xera
+polo camiño vai nun cartafol temporal que se borra ao rematar, tamén se a
+conversión falla ou se interrompe.
 """
 
-import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from .assets    import resolve_highlight
-from .lint      import lint_md
-from .diagrams  import process_diagrams
+from .assets import MissingAssetError, resolve_highlight
+from .config import OUTPUT_EXTENSIONS
+from .diagrams import DiagramStats, process_diagrams
+from .diagrams.processor import MAX_WORKERS
+from .diagrams.renderers import RENDERERS
 from .diagrams.settings import load_diagram_defaults
-from .metadata  import (_extract_md_metadata, _find_metadata_file,
-                         _load_metadata_file)
-from .preprocess import preprocess_md
+from .engines import build_docx_cmd, build_html_cmd, build_lualatex_cmd
+from .engines.lualatex import insert_activity_label
 from .html_validation import validate_html
-from .engines.lualatex import build_lualatex_cmd, prepare_lualatex_extras
-from .engines.docx     import build_docx_cmd
-from .engines.html     import build_html_cmd
+from .lint import lint_md
+from .markdown import find_heading, headings
+from .metadata import filter_options, flag, load_metadata
+from .preprocess import preprocess_md
+from .process import run as run_process
 
+MARKDOWN_SUFFIXES = frozenset({'.md', '.markdown'})
+ENGINE_LABELS = {'lualatex': 'LuaLaTeX', 'docx': 'DOCX', 'html': 'HTML5'}
+DIAGRAM_LABELS = {renderer.name: renderer.label for renderer in RENDERERS}
+
+
+@dataclass(frozen=True)
+class ConversionOptions:
+    """Opcións dunha conversión. Son as mesmas para a liña de ordes, --ims e
+    convert_one(): unha opción nova só hai que engadila aquí."""
+    engine: str = 'lualatex'
+    toc: bool = True
+    toc_depth: int = 3
+    section_numbering: str = '1.1.'
+    lang: str = 'gl'
+    papersize: str = 'a4'
+    highlight: str = 'auto'
+    titlepage: bool = False
+    callouts: bool = True
+    decimal_align: bool = True
+    terminal_blocks: bool = True
+    no_metadata: bool = False
+    print_mode: bool = False
+    night_mode: bool = False
+    serif: bool = False
+    inline_pill: bool = False
+    plain: bool = False
+    strict: bool = False
+    debug: bool = False
+    timeout: float | None = 600.0      # segundos de Pandoc; None, sen límite
+    diagram_workers: int = MAX_WORKERS  # diagramas que se debuxan á vez
+
+
+class ConversionError(Exception):
+    """A conversión non pode seguir; a mensaxe é para quen usa o programa."""
+
+
+# ── Ficheiros de entrada ──────────────────────────────────────
 
 def _natural_key(path: Path) -> list:
     """Orde natural: «U1A2» vai antes que «U1A10» (a alfabética poñíaos ao revés)."""
@@ -32,21 +76,26 @@ def _natural_key(path: Path) -> list:
 
 
 def collect_files(paths: list[str]) -> list[Path]:
-    """Recolle ficheiros .md desde rutas (ficheiros ou directorios)."""
+    """Recolle os ficheiros Markdown das rutas dadas (ficheiros ou directorios)."""
     files: list[Path] = []
-    for p in paths:
-        path = Path(p)
+    for name in paths:
+        path = Path(name)
         if path.is_dir():
-            files.extend(sorted(path.glob('*.md'), key=_natural_key))
-        elif path.is_file() and path.suffix == '.md':
+            files.extend(sorted(
+                (child for child in path.iterdir()
+                 if child.suffix.lower() in MARKDOWN_SUFFIXES and child.is_file()),
+                key=_natural_key))
+        elif not path.is_file():
+            print(f'  Aviso: {name} non existe, ignorado.', file=sys.stderr)
+        elif path.suffix.lower() in MARKDOWN_SUFFIXES:
             files.append(path)
-        elif path.is_file():
+        else:
             print(f'  Aviso: {path.name} non é un ficheiro .md, ignorado.',
                   file=sys.stderr)
-        else:
-            print(f'  Aviso: {p} non existe, ignorado.', file=sys.stderr)
-    return files
+    return list(dict.fromkeys(files))
 
+
+# ── Mensaxes ──────────────────────────────────────────────────
 
 def _format_size(size: int) -> str:
     """Formatea un tamaño en bytes a cadea lexible."""
@@ -81,334 +130,273 @@ def _pandoc_warnings(stderr: str) -> list[str]:
     for line in stderr.splitlines():
         if line.startswith('[WARNING]'):
             text = line.removeprefix('[WARNING]').strip()
+            # Os dos nosos filtros traen diante a liña do guión de Lua
+            text = re.sub(r'^Scripting warning at \S+ line \d+ column \d+:\s*', '', text)
             if text not in warnings:
                 warnings.append(text)
     return warnings
 
 
-def _report_diagram(name: str, new_count: int, cached_count: int,
-                    errors: list[str]) -> None:
-    """Imprime o resumo do procesado dun tipo de diagrama."""
-    total = new_count + cached_count
-    if total > 0:
-        word = 'diagrama procesado' if total == 1 else 'diagramas procesados'
-        if new_count and cached_count:
-            new_w = 'novo' if new_count == 1 else 'novos'
-            detail = f' ({new_count} {new_w}, {cached_count} da caché)'
-        elif cached_count and not new_count:
-            detail = ' (todos da caché)'
-        else:
+def _report_warnings(stderr: str) -> None:
+    # Sen isto, os avisos de Pandoc (opcións obsoletas, recursos que non
+    # atopa...) perdíanse cando a conversión remataba ben.
+    warnings = _pandoc_warnings(stderr)
+    for warning in warnings[:10]:
+        print(f'    ⚠  Pandoc: {warning}', file=sys.stderr)
+    if len(warnings) > 10:
+        print(f'    ⚠  Pandoc: {len(warnings) - 10} avisos máis', file=sys.stderr)
+
+
+def _report_diagrams(stats: DiagramStats) -> None:
+    """Resumo do procesado de cada tipo de diagrama."""
+    for name, errors in stats.errors.items():
+        label = DIAGRAM_LABELS[name]
+        new, cached = stats.new[name], stats.cached[name]
+        if new + cached:
+            word = ('diagrama procesado' if new + cached == 1
+                    else 'diagramas procesados')
             detail = ''
-        print(f'    📊 {name}: {total} {word}{detail}')
-    for err in errors:
-        print(f'    ⚠  {name}: {err}', file=sys.stderr)
+            if new and cached:
+                detail = f' ({new} {"novo" if new == 1 else "novos"}, {cached} da caché)'
+            elif cached:
+                detail = ' (todos da caché)'
+            print(f'    📊 {label}: {new + cached} {word}{detail}')
+        for message in errors + stats.warnings.get(name, []):
+            print(f'    ⚠  {label}: {message}', file=sys.stderr)
 
 
-def convert_one(
-    input_path: Path,
-    output_path: Path,
-    template: Path | None,
-    engine: str = 'lualatex',
-    toc: bool = True,
-    toc_depth: int = 3,
-    section_numbering: str = '1.1.',
-    lang: str = 'gl',
-    papersize: str = 'a4',
-    highlight: str = 'auto',
-    titlepage: bool = False,
-    callouts: bool = True,
-    decimal_align: bool = True,
-    terminal_blocks: bool = True,
-    no_metadata: bool = False,
-    print_mode: bool = False,
-    night_mode: bool = False,
-    serif: bool = False,
-    inline_pill: bool = False,
-    front_author: bool = False,
-    plain: bool = False,
-    strict: bool = False,
-    debug: bool = False,
-) -> bool:
-    """Converte un ficheiro .md ao formato do motor indicado. Devolve True se ten éxito."""
+def _print_debug(cmd: list[str], source: Path) -> None:
+    """Orde de Pandoc e copia dos fragmentos de LaTeX, para --debug."""
+    print('\n  [DEBUG] Comando pandoc:')
+    print('  ' + ' '.join(shlex.quote(arg) for arg in cmd))
+    directory = source.parent / 'md2pdf_debug'
+    directory.mkdir(exist_ok=True)
+    for option, value in zip(cmd, cmd[1:]):
+        if option in ('-H', '-B', '-A') and Path(value).is_file():
+            copy = directory / Path(value).name
+            shutil.copyfile(value, copy)
+            print(f'  [DEBUG] {option} → {copy}')
+    shutil.copyfile(cmd[1], directory / f'{source.stem}.preprocesado.md')
+    print()
 
-    highlight = resolve_highlight(highlight)
 
-    # ── Modo plain: desactivar TOC, numeración, portada ──
-    if plain:
-        toc = False
-        section_numbering = ''
-        titlepage = False
+# ── Pasos da conversión ───────────────────────────────────────
 
-    engine_label    = {'lualatex': 'LuaLaTeX', 'docx': 'DOCX', 'html': 'HTML5'}.get(engine, engine)
-    highlight_label = (Path(highlight).stem
-                       if ('/' in highlight or '\\' in highlight)
-                       else highlight)
-    print_label = ' 🖨 impresión' if print_mode else ''
-
-    if engine == 'docx':
-        print(f'  📄 {input_path.name} → {output_path.name}  [DOCX]')
-    elif engine == 'html':
-        print(f'  📄 {input_path.name} → {output_path.name}'
-              f'  [HTML5, {highlight_label}]')
-    else:
-        print(f'  📄 {input_path.name} → {output_path.name}'
-              f'  [{engine_label}, {highlight_label}{print_label}]')
-
-    # ── Ler ficheiro ──────────────────────────────────────────
-    # utf-8-sig le igual un ficheiro con BOM ou sen el, e elimina a marca
-    text = input_path.read_text(encoding='utf-8-sig')
-
-    # ── Lint ──────────────────────────────────────────────────
-    lint_issues = lint_md(text)
-    if lint_issues:
-        label = '✗ ERRO' if strict else '⚠  Aviso'
-        print(f'  {label}: {len(lint_issues)} problema(s) detectado(s) en '
-              f'{input_path.name}:', file=sys.stderr)
-        for issue in lint_issues:
-            print(f'    • {issue}', file=sys.stderr)
-        if strict:
-            print('  Abortando por --strict. Corrixe os problemas e volve '
-                  'a tentar.', file=sys.stderr)
-            return False
-
-    # ── Metadatos ─────────────────────────────────────────────
-    md_meta: dict = {}
-    meta_file: Path | None = None
-    fm_meta: dict = {}
-    if not no_metadata:
-        fm_meta   = _extract_md_metadata(text)
-        meta_file = _find_metadata_file(input_path)
-        if meta_file:
-            yaml_meta = _load_metadata_file(meta_file)
-            print(f'    📋 Metadatos: {meta_file.name}')
-            md_meta = {**yaml_meta, **fm_meta}
-        else:
-            md_meta = fm_meta
-        # «decimal-align: false» no front matter ou en metadata.yaml equivale
-        # a --no-decimal-align
-        if str(md_meta.get('decimal-align', '')).lower() == 'false':
-            decimal_align = False
-        if str(md_meta.get('terminal-blocks', '')).lower() in ('false', 'no', '0') or \
-           str(md_meta.get('terminal-style', '')).lower() in ('false', 'no', '0'):
-            terminal_blocks = False
-
-    # ── Preprocesamento ───────────────────────────────────────
-    processed = preprocess_md(text, engine, callouts=callouts)
-
-    # ── Diagramas: render directo desde Python antes de chamar a Pandoc
+def _read_source(path: Path) -> str:
     try:
-        diagram_defaults = ({} if no_metadata else
-                            load_diagram_defaults(text, meta_file))
-    except ValueError as error:
-        print(f'  ✗ ERRO: {error}', file=sys.stderr)
-        return False
-    processed, diagram_stats = process_diagrams(
-        processed, engine, defaults=diagram_defaults,
-        source_dir=input_path.resolve().parent)
-    labels = {'mermaid': 'Mermaid', 'd2': 'D2', 'graphviz': 'Graphviz',
-              'vega-lite': 'Vega-Lite'}
-    for name in diagram_stats.errors:
-        _report_diagram(labels.get(name, name), diagram_stats.new[name],
-                        diagram_stats.cached[name], diagram_stats.errors[name])
-        for warning in diagram_stats.warnings.get(name, []):
-            print(f'    ⚠  {labels.get(name, name)}: {warning}', file=sys.stderr)
-    diagram_failed = any(diagram_stats.errors.values())
-    if strict and diagram_failed:
-        print('  ✗ Abortando por --strict: fallou a integración de gráficos.', file=sys.stderr)
-        return False
+        # utf-8-sig le igual un ficheiro con BOM ou sen el, e elimina a marca
+        return path.read_text(encoding='utf-8-sig')
+    except UnicodeDecodeError as error:
+        raise ConversionError(
+            f'{path.name} non está en UTF-8 (byte {error.start}); '
+            f'gárdao con esa codificación') from error
+    except OSError as error:
+        raise ConversionError(f'non se pode ler {path}: {error.strerror}') from error
 
-    # ── Ficheiro temporal ─────────────────────────────────────
-    tmp = tempfile.NamedTemporaryFile(
-        mode='w', suffix='.md', encoding='utf-8', delete=False,
+
+def _check_structure(text: str, name: str, strict: bool) -> None:
+    issues = lint_md(text)
+    if not issues:
+        return
+    label = '✗ ERRO' if strict else '⚠  Aviso'
+    print(f'  {label}: {len(issues)} problema(s) detectado(s) en {name}:',
+          file=sys.stderr)
+    for issue in issues:
+        print(f'    • {issue}', file=sys.stderr)
+    if strict:
+        raise ConversionError('--strict: corrixe os problemas e volve a tentar')
+
+
+def _apply_metadata(options: ConversionOptions,
+                    meta: dict[str, str]) -> ConversionOptions:
+    """Opcións que tamén se poden pór nos metadatos do documento."""
+    return replace(
+        options,
+        serif=options.serif or bool(flag(meta, 'serif')) or any(
+            meta.get(key, '').lower() == 'serif' for key in ('body-font', 'font-body')),
+        inline_pill=options.inline_pill or bool(flag(meta, 'inline-pill')),
+        decimal_align=options.decimal_align and flag(meta, 'decimal-align') is not False,
+        terminal_blocks=options.terminal_blocks and
+        flag(meta, 'terminal-blocks', 'terminal-style') is not False,
     )
-    extra_tmp_files: list[str] = []
-    print_snippet_path: str | None = None
 
+
+def _run_pandoc(cmd: list[str], source: Path, work_dir: Path,
+                options: ConversionOptions) -> str:
+    """Executa Pandoc no cartafol do documento e devolve o seu stderr."""
     try:
-        tmp.write(processed)
-        tmp.close()
+        result = run_process(cmd, cwd=source.parent, temp_dir=work_dir,
+                             timeout=options.timeout)
+    except subprocess.TimeoutExpired:
+        raise ConversionError(
+            f'Pandoc non rematou en {options.timeout:g} segundos '
+            f'(--timeout cambia o límite)') from None
+    except OSError as error:
+        raise ConversionError(f'non se pode executar Pandoc: {error}') from error
+    stderr = result.stderr or ''
+    if result.returncode:
+        lines = (_extract_latex_errors(stderr)[:25] if options.engine == 'lualatex'
+                 else stderr.strip().splitlines()[:15])
+        raise ConversionError('\n'.join(
+            [f'Pandoc non puido converter {source.name}:', *lines]))
+    return stderr
 
-        # ── Construír comando Pandoc ──────────────────────────
-        build_fn = {
-            'lualatex': build_lualatex_cmd,
-            'docx':     build_docx_cmd,
-            'html':     build_html_cmd,
-        }[engine]
 
-        meta_serif = (
-            md_meta.get('serif', '').lower() in ('true', 'yes', '1')
-            or md_meta.get('body-font', '').lower() == 'serif'
-            or md_meta.get('font-body', '').lower() == 'serif'
-        )
-        use_serif = serif or meta_serif
+def _run_with_stable_toc(cmd: list[str], source: Path, work_dir: Path,
+                         options: ConversionOptions) -> str:
+    """Executa Pandoc e, se o índice non estabiliza, repite co ancho fixo."""
+    stderr = _run_pandoc(cmd, source, work_dir, options)
+    if options.engine != 'lualatex' or 'MD2PDF_TOC_UNSTABLE' not in stderr:
+        return stderr
+    print('    ⚠ O índice non estabilizou: repítese co ancho de referencia.',
+          file=sys.stderr)
+    # Mantense a comprobación final das referencias e desactívase só o axuste.
+    fixed_width = work_dir / 'toc-fixed-width.tex'
+    fixed_width.write_text('\\mdpdfTocAutofalse\n', encoding='utf-8')
+    stderr = _run_pandoc([*cmd, '-H', str(fixed_width)], source, work_dir, options)
+    if 'MD2PDF_TOC_UNSTABLE' in stderr:
+        raise ConversionError('o índice non estabiliza as referencias, mesmo co '
+                              'ancho fixo')
+    return stderr
 
-        meta_inline_pill = (
-            str(md_meta.get('inline-pill', '')).lower() in ('true', 'yes', '1')
-        )
-        use_inline_pill = inline_pill or meta_inline_pill
 
-        cmd = build_fn(
-            tmp_path=tmp.name,
-            output_path=str(output_path),
-            template=template,
-            toc=toc,
-            toc_depth=toc_depth,
-            section_numbering=section_numbering,
-            lang=lang,
-            papersize=papersize,
-            highlight=highlight,
-            titlepage=titlepage,
-            callouts=callouts,
-            decimal_align=decimal_align,
-            terminal_blocks=terminal_blocks,
-            code_keep_lines=md_meta.get('code-keep-lines'),
-            keep_with_next=md_meta.get('keep-with-next'),
-            author=md_meta.get('author'),
-            keywords=md_meta.get('keywords'),
-            subject=md_meta.get('subject') or None,
-            print_mode=print_mode,
-            night_mode=night_mode,
-            plain_mode=plain,
-            serif=use_serif,
-            serif_mode=use_serif,
-            inline_pill=use_inline_pill,
-            title=md_meta.get('title'),
-            activity=md_meta.get('activity'),
-            source_dir=str(input_path.resolve().parent),
-        )
+def _publish(result: Path, output: Path) -> None:
+    """Leva o documento ao seu destino."""
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(result, output)
+    except PermissionError as error:
+        raise ConversionError(f'non se pode escribir {output}: ¿está aberto '
+                              f'noutro programa?') from error
+    except OSError as error:
+        raise ConversionError(f'non se pode escribir {output}: '
+                              f'{error.strerror}') from error
 
-        # Gardar ruta do snippet de impresión para limpeza
-        if print_mode and engine == 'lualatex':
-            h_indices = [i for i, v in enumerate(cmd) if v == '-H']
-            if h_indices:
-                print_snippet_path = cmd[h_indices[-1] + 1]
 
-        # ── Portada, etiqueta de actividade e axustes LuaLaTeX ────
-        if engine == 'lualatex':
-            processed, lualatex_extras, ok = prepare_lualatex_extras(
-                cmd=cmd,
-                processed=processed,
-                tmp_path=tmp.name,
-                md_meta=md_meta,
-                input_path=input_path,
-                titlepage=titlepage,
-                plain=plain,
-                print_mode=print_mode,
-                night_mode=night_mode,
-                front_author=front_author,
-                debug=debug,
-                fm_meta=fm_meta,
-                meta_file=meta_file,
-            )
-            if not ok:
-                return False
-            extra_tmp_files.extend(lualatex_extras)
+def convert_one(input_path: Path, output_path: Path, template: Path | None,
+                options: ConversionOptions | None = None, **overrides) -> bool:
+    """Converte un ficheiro Markdown. Devolve True se ten éxito.
 
-        # ── Debug ─────────────────────────────────────────────
-        if debug:
-            import shlex
-            print('\n  [DEBUG] Comando pandoc:')
-            print('  ' + ' '.join(shlex.quote(str(c)) for c in cmd))
-            if engine == 'lualatex':
-                debug_dir = input_path.parent / 'md2pdf_debug'
-                debug_dir.mkdir(exist_ok=True)
-                for i, c in enumerate(cmd):
-                    if c in ('-H', '-B', '-A') and i + 1 < len(cmd):
-                        src = Path(cmd[i + 1])
-                        if src.exists():
-                            dst = (debug_dir
-                                   / f'{c[1]}_{src.suffix.lstrip(".")}{i}.tex')
-                            dst.write_bytes(src.read_bytes())
-                            print(f'  [DEBUG] {c} → {dst}')
-                            print(f'  [DEBUG] contido:')
-                            print(src.read_text(encoding='utf-8',
-                                                errors='replace'))
-                            print()
+    As opcións van nun ConversionOptions, como argumentos soltos co nome dos
+    seus campos (engine='html', toc=False…) ou das dúas maneiras.
+    """
+    options = replace(options or ConversionOptions(), **overrides)
+    if options.plain:
+        options = replace(options, toc=False, section_numbering='', titlepage=False)
+    try:
+        # Pandoc execútase no cartafol do documento: unha ruta relativa
+        # apuntaría a outro sitio.
+        _convert(Path(input_path).absolute(), Path(output_path).absolute(),
+                 template and Path(template).absolute(), options)
+    except (ConversionError, MissingAssetError) as error:
+        first, *rest = str(error).splitlines()
+        print(f'  ✗ ERRO: {first}', file=sys.stderr)
+        for line in rest:
+            print(f'    {line}', file=sys.stderr)
+        return False
+    return True
 
-        # ── Executar ──────────────────────────────────────────
-        for toc_attempt in range(2):
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                encoding='utf-8',
-                errors='replace',
-                cwd=str(input_path.parent),
-            )
-            unstable_toc = (engine == 'lualatex' and result.returncode == 0
-                            and 'MD2PDF_TOC_UNSTABLE' in (result.stderr or ''))
-            if not unstable_toc:
-                break
-            if toc_attempt:
-                print('  ✗ O índice non estabiliza as referencias, mesmo co ancho fixo.',
-                      file=sys.stderr)
-                return False
-            print('    ⚠ O índice non estabilizou: repítese co ancho de referencia.',
-                  file=sys.stderr)
-            # Unha soa repetición, nun traballo novo de Pandoc. Mantense a
-            # comprobación final das referencias e desactívase só o axuste.
-            from .engines.lualatex import _temp_tex_file
-            fixed_header = _temp_tex_file(r'\mdpdfTocAutofalse' + '\n')
-            extra_tmp_files.append(fixed_header)
-            cmd.extend(['-H', fixed_header])
 
-        if result.returncode != 0:
-            print(f'  ✗ ERRO ao converter {input_path.name}:',
-                  file=sys.stderr)
-            stderr = result.stderr or ''
-            if engine == 'lualatex':
-                errors = _extract_latex_errors(stderr)
-                for line in errors[:25]:
-                    print(f'    {line}', file=sys.stderr)
-            else:
-                for line in stderr.strip().splitlines()[:15]:
-                    print(f'    {line}', file=sys.stderr)
-            return False
+def _convert(source: Path, output: Path, template: Path | None,
+             options: ConversionOptions) -> None:
+    engine = options.engine
+    options = replace(options, highlight=resolve_highlight(options.highlight))
+    details = [ENGINE_LABELS.get(engine, engine)]
+    if engine != 'docx':
+        details.append(Path(options.highlight).stem
+                       + (' 🖨 impresión' if options.print_mode else ''))
+    print(f'  📄 {source.name} → {output.name}  [{", ".join(details)}]')
 
-        # Sen isto, os avisos de Pandoc (opcións obsoletas, recursos que non
-        # atopa...) perdíanse cando a conversión remataba ben.
-        pandoc_warnings = _pandoc_warnings(result.stderr or '')
-        for warning in pandoc_warnings[:10]:
-            print(f'    ⚠  Pandoc: {warning}', file=sys.stderr)
-        if len(pandoc_warnings) > 10:
-            print(f'    ⚠  Pandoc: {len(pandoc_warnings) - 10} avisos máis',
-                  file=sys.stderr)
+    text = _read_source(source)
+    _check_structure(text, source.name, options.strict)
 
-        # ── Validación da saída HTML ───────────────────────────
-        if engine == 'html':
-            html_issues = validate_html(output_path)
-            if html_issues:
-                for issue in html_issues:
-                    print(f'    ⚠  HTML: {issue}', file=sys.stderr)
-                if strict:
-                    try:
-                        output_path.unlink()
-                    except OSError:
-                        pass
-                    print('  ✗ Abortando por --strict: a saída HTML non pasa '
-                          'a validación estrutural/accesible.', file=sys.stderr)
-                    return False
+    meta: dict[str, str] = {}
+    meta_file: Path | None = None
+    if not options.no_metadata:
+        meta, meta_file = load_metadata(source, text)
+        if meta_file:
+            print(f'    📋 Metadatos: {meta_file.name}')
+        options = _apply_metadata(options, meta)
 
-        size = output_path.stat().st_size
-        print(f'  ✓ Xerado: {output_path.name} ({_format_size(size)})')
-        if diagram_failed:
-            print('  ⚠ Documento xerado con gráficos sen renderizar; revisa os avisos '
-                  'ou usa --strict para impedir esta saída.', file=sys.stderr)
-        return True
+    processed = preprocess_md(text, engine, callouts=options.callouts)
+    _check_title(processed, source.name, meta, options)
 
-    finally:
-        # Limpeza de ficheiros temporais
+    with tempfile.TemporaryDirectory(prefix='md2pdf-', ignore_cleanup_errors=True) as directory:
+        # A ruta real: as curtas de Windows (USUARI~1) dan problemas a LaTeX
+        work_dir = Path(directory).resolve()
         try:
-            os.unlink(tmp.name)
-        except OSError:
-            pass
-        for p in extra_tmp_files:
-            try:
-                os.unlink(p)
-            except OSError:
-                pass
-        if print_snippet_path is not None:
-            try:
-                os.unlink(print_snippet_path)
-            except OSError:
-                pass
+            defaults = {} if options.no_metadata else load_diagram_defaults(text, meta_file)
+        except ValueError as error:
+            raise ConversionError(str(error)) from error
+        processed, stats = process_diagrams(
+            processed, engine, defaults=defaults, source_dir=source.parent,
+            work_dir=work_dir, workers=options.diagram_workers)
+        _report_diagrams(stats)
+        diagram_failed = any(stats.errors.values())
+        if options.strict and diagram_failed:
+            raise ConversionError('--strict: fallou a integración de gráficos')
+
+        result = _build(processed, source, work_dir, template, options, meta,
+                        output.suffix or OUTPUT_EXTENSIONS[engine])
+        if engine == 'html':
+            _check_html(result, options.strict)
+        _publish(result, output)
+
+    print(f'  ✓ Xerado: {output.name} ({_format_size(output.stat().st_size)})')
+    if diagram_failed:
+        print('  ⚠ Documento xerado con gráficos sen renderizar; revisa os avisos '
+              'ou usa --strict para impedir esta saída.', file=sys.stderr)
+
+
+def _check_title(processed: str, name: str, meta: dict[str, str],
+                 options: ConversionOptions) -> None:
+    if options.engine != 'lualatex' or meta.get('title') or find_heading(processed, 1):
+        return
+    if options.titlepage:
+        raise ConversionError('non se pode xerar portada sen título: engade un '
+                              '# Título ou title: no front matter')
+    print(f'  ⚠  Aviso: non se detectou título en {name} (engade un '
+          f'# Título ou title: no front matter)', file=sys.stderr)
+
+
+def _build(processed: str, source: Path, work_dir: Path, template: Path | None,
+           options: ConversionOptions, meta: dict[str, str], suffix: str) -> Path:
+    """Chama a Pandoc e devolve o documento, que queda no cartafol temporal."""
+    # Un índice sen entradas deixaba unha páxina en branco
+    toc = options.toc and any(2 <= heading.level <= options.toc_depth + 1
+                              for heading in headings(processed))
+    if options.engine == 'lualatex' and meta.get('activity') and not options.plain:
+        processed = insert_activity_label(processed, meta['activity'], options.print_mode)
+
+    # Sen título, Pandoc pon o nome do ficheiro no <title> do HTML
+    markdown = work_dir / f'{source.stem}.md'
+    markdown.write_text(processed, encoding='utf-8')
+    result = work_dir / f'saida{suffix}'
+
+    build = {'lualatex': build_lualatex_cmd, 'docx': build_docx_cmd,
+             'html': build_html_cmd}[options.engine]
+    cmd = build(**{
+        **asdict(options),
+        'tmp_path': str(markdown),
+        'output_path': str(result),
+        'template': template,
+        'toc': toc,
+        'toc_auto_width': flag(meta, 'toc-auto-width') is not False,
+        'meta': meta,
+        'filter_options': filter_options(options, meta),
+        'source_dir': str(source.parent),
+        'work_dir': work_dir,
+    })
+    if options.debug:
+        _print_debug(cmd, source)
+    _report_warnings(_run_with_stable_toc(cmd, source, work_dir, options))
+    return result
+
+
+def _check_html(result: Path, strict: bool) -> None:
+    issues = validate_html(result)
+    for issue in issues:
+        print(f'    ⚠  HTML: {issue}', file=sys.stderr)
+    if issues and strict:
+        raise ConversionError('--strict: a saída HTML non pasa a validación '
+                              'estrutural e de accesibilidade')

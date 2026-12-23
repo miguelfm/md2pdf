@@ -17,8 +17,11 @@ $pathsToAdd = @((Join-Path $env:LOCALAPPDATA 'md2pdf'))
 if ($texBins.Count) { $pathsToAdd += $texBins[0].FullName }
 $userPath = [Environment]::GetEnvironmentVariable('PATH','User')
 $entries = @($userPath -split ';' | Where-Object { $_ })
-foreach ($path in $pathsToAdd) { if ($entries -notcontains $path) { $entries += $path } }
-[Environment]::SetEnvironmentVariable('PATH',($entries -join ';'),'User')
+$missing = @($pathsToAdd | Where-Object { $entries -notcontains $_ })
+if ($missing.Count) {
+    $entries += $missing
+    [Environment]::SetEnvironmentVariable('PATH',($entries -join ';'),'User')
+}
 $env:PATH = ($pathsToAdd -join ';') + ';' + $env:PATH
 [Environment]::SetEnvironmentVariable('PYTHONUTF8','1','User')
 $env:PYTHONUTF8 = '1'

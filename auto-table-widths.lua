@@ -1,4 +1,7 @@
 -- auto-table-widths.lua
+-- pandoc.log existe desde Pandoc 3.2
+local log_warn = pandoc.log and pandoc.log.warn
+  or function(message) io.stderr:write('[WARNING] ' .. message .. '\n') end
 local MAX_CELL_LEN = 60
 local MAX_MBOX_LEN = 15
 -- Fóra das táboas, o código en liña de ata BODY_MBOX_LEN caracteres non se
@@ -83,12 +86,14 @@ local SPACE_PT = 2.37
 local MONO_PT = 7.12
 local STRONG_FACTOR = 1.08
 local WORD_MARGIN = 1.03
+-- Iconas de emoji.lua, e o clip que attach.lua pon detrás da ligazón.
+local ICON_PT = 12
 -- Pandoc reparte (\linewidth - 2(n-1)\tabcolsep) entre as n columnas.
 local LINE_PT = 472.3     -- \linewidth en A4 con marxes de 22 mm
 local TABCOLSEP_PT = 6
 local estilar_cabeceira
 local function content_length(inlines)
-  local len = 0
+  local len, longest = 0, 0
   for _, inline in ipairs(inlines) do
     if inline.t == "Str" then
       len = len + #inline.text
@@ -98,8 +103,12 @@ local function content_length(inlines)
       len = len + #inline.text * 1.05
     elseif inline.t == "Strong" or inline.t == "Emph" or inline.t == "Link" then
       len = len + content_length(inline.content)
+    elseif inline.t == "LineBreak" then
+      longest = math.max(longest, len)
+      len = 0
     end
   end
+  len = math.max(longest, len)
   if len > MAX_CELL_LEN then len = MAX_CELL_LEN end
   return len
 end
@@ -208,7 +217,8 @@ end
 local function is_letter(code)
   return (code < 128 and string.char(code):match("%a") ~= nil) or code >= 0xC0
 end
--- Palabras dunha cela, liña a liña (un <br> empeza liña nova). Unha palabra
+-- Palabras dunha cela, liña a liña (un <br>, que raw-html.lua converteu en
+-- LineBreak, empeza liña nova). Unha palabra
 -- acaba nun espazo, salto de liña ou tras un guión explícito; o código en
 -- liña e as URL van á parte. Cada palabra leva o seu ancho (pt), se vai tras
 -- un espazo e dous anchos para o mínimo da columna:
@@ -258,10 +268,15 @@ local function cell_lines(inlines, font)
       elseif t == "Space" or t == "SoftBreak" then
         close()
         space = true
-      elseif t == "LineBreak" or t == "RawInline" then
+      elseif t == "LineBreak" then
         close()
         table.insert(lines, line)
         line, space = {}, false
+      elseif t == "RawInline" then
+        if inline.text:match("\\icon%a+{}") then
+          close()
+          push({ pt = ICON_PT, need = ICON_PT, full = ICON_PT })
+        end
       elseif t == "Code" then
         close()
         local min = unbreakable_len(inline) * MONO_PT
@@ -278,6 +293,9 @@ local function cell_lines(inlines, font)
         walk(inline.content, factor * STRONG_FACTOR)
       elseif inline.content then
         walk(inline.content, factor)
+        if t == "Link" and inline.classes:includes("attach") then
+          cur = cur + ICON_PT
+        end
       end
     end
   end
@@ -640,10 +658,16 @@ estilar_cabeceira = function(tbl)
         for _, block in ipairs(cell.contents) do
           if block.t == "Para" or block.t == "Plain" then
             local new_inlines = {}
-            table.insert(new_inlines, pandoc.RawInline("latex",
-              "\\textsf{\\bfseries\\color{heading-section}{}"))
+            local open = pandoc.RawInline("latex",
+              "\\textsf{\\bfseries\\color{heading-section}{}")
+            table.insert(new_inlines, open)
             for _, inline in ipairs(block.content) do
-              if inline.t == "Strong" then
+              if inline.t == "LineBreak" then
+                -- Pandoc mete cada liña nunha caixa: o grupo non a pode cruzar
+                table.insert(new_inlines, pandoc.RawInline("latex", "}"))
+                table.insert(new_inlines, inline)
+                table.insert(new_inlines, open)
+              elseif inline.t == "Strong" then
                 for _, inner in ipairs(inline.content) do
                   table.insert(new_inlines, inner)
                 end
@@ -859,7 +883,7 @@ local function fit_table_code(tbl, warn)
   end
   rows_fit(tbl.foot.rows)
   if warn and overflow then
-    pandoc.log.warn("Código en liña máis ancho ca a súa cela, mesmo cos cortes "
+    log_warn("Código en liña máis ancho ca a súa cela, mesmo cos cortes "
       .. "dispoñibles. Revisa os anchos ou a estrutura da táboa.")
   end
   return changed

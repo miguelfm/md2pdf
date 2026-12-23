@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -29,12 +30,9 @@ class TocHeaderTests(unittest.TestCase):
             header.write_text('@MD2PDF_TOC_LUA_HEX@', encoding='utf-8')
             with patch('md2pdf.engines.lualatex._find_asset',
                        side_effect=lambda name: folder / name):
-                result = Path(_build_toc_width_header())
-            try:
-                self.assertEqual(bytes.fromhex(result.read_text()).decode(),
-                                 script.resolve().as_posix())
-            finally:
-                result.unlink()
+                result = _build_toc_width_header()
+            self.assertEqual(bytes.fromhex(result).decode(),
+                             script.resolve().as_posix())
 
     def test_missing_asset_does_not_break_old_installations(self):
         with patch('md2pdf.engines.lualatex._find_asset', return_value=None):
@@ -50,18 +48,16 @@ class TocRetryTests(unittest.TestCase):
             source = Path(directory) / 'test.md'
             source.write_text('# Tema\n\nTexto.\n', encoding='utf-8')
             output = source.with_suffix('.pdf')
-            output.write_bytes(b'%PDF-test')
             observed = []
 
             def execute(command, **kwargs):
+                Path(build.call_args.kwargs['output_path']).write_bytes(b'%PDF-test')
                 observed.append(list(command))
                 return results[len(observed)-1]
 
             with patch('md2pdf.converter.build_lualatex_cmd',
-                       return_value=['pandoc', str(source), '-o', str(output)]), \
-                 patch('md2pdf.converter.prepare_lualatex_extras',
-                       side_effect=lambda **kwargs: (kwargs['processed'], [], True)), \
-                 patch('md2pdf.converter.subprocess.run', side_effect=execute), \
+                       return_value=['pandoc', str(source)]) as build, \
+                 patch('md2pdf.converter.run_process', side_effect=execute), \
                  contextlib.redirect_stdout(io.StringIO()), \
                  contextlib.redirect_stderr(io.StringIO()):
                 result = convert_one(source, output, ROOT / 'md2pdf.latex')
@@ -123,8 +119,12 @@ class TocWidthPdfTests(unittest.TestCase):
         title = 'Métodos que consultan e métodos que modifican'
         body = '# Proba\n\n## Introdución\n\nTexto.\n\n## Usar un obxecto\n\n### ' + title + '\n\nTexto.\n'
         with tempfile.TemporaryDirectory() as directory:
-            auto_path, result = self.convert(directory, 'automatico', body)
-            fixed_path, _ = self.convert(directory, 'fixo', '---\ntoc-auto-width: false\n---\n\n' + body)
+            with ThreadPoolExecutor() as pool:
+                auto = pool.submit(self.convert, directory, 'automatico', body)
+                fixed = pool.submit(self.convert, directory, 'fixo',
+                                    '---\ntoc-auto-width: false\n---\n\n' + body)
+            auto_path, result = auto.result()
+            fixed_path, _ = fixed.result()
             auto, fixed = pymupdf.open(auto_path), pymupdf.open(fixed_path)
             auto_gap = self.entry_gap(auto[0], title)
             fixed_gap = self.entry_gap(fixed[0], title)

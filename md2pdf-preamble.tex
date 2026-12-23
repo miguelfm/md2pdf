@@ -1,6 +1,5 @@
 % md2pdf-preamble.tex — Personalizacións LaTeX para md2pdf
 \usepackage{colortbl}
-\providecommand{\pandocbounded}[1]{#1}
 % ── Cores configurables ───────────────────────────────────────
 \newcommand{\toctitlecolor}{blue!45!black}
 \newcommand{\titlebodycolor}{heading-section}
@@ -159,8 +158,21 @@
   \end{tcolorbox}%
 }
 % ── Imaxes, figuras e lendas ─────────────────────────────────
-\usepackage[export]{adjustbox}
-\AtBeginDocument{\setkeys{Gin}{max width=\linewidth}}
+% Unha imaxe sen medidas ocupa o seu tamaño natural, pero nunca máis ca a liña
+% nin ca a páxina. Pandoc envólveas en \pandocbounded; o límite vai aquí en
+% \includegraphics, que vale tamén para as versións que non o fan.
+\makeatletter
+\providecommand{\pandocbounded}[1]{#1}
+\def\mdpdf@width{%
+  \ifdim\Gin@nat@width>\linewidth\linewidth\else\Gin@nat@width\fi}
+\def\mdpdf@height{%
+  \ifdim\Gin@nat@height>\textheight\textheight\else\Gin@nat@height\fi}
+% Nunha figura, o pé ten que caber na mesma páxina ca a imaxe. O axuste vai
+% dentro da caixa da figura: feito ao abrir o contorno, un salto de páxina que
+% cadrase nel deixaba a páxina seguinte cinco liñas máis curta.
+\appto\@floatboxreset{\addtolength{\textheight}{-5\baselineskip}}
+\setkeys{Gin}{width=\mdpdf@width,height=\mdpdf@height,keepaspectratio}
+\makeatother
 \usepackage{caption}
 \AtBeginDocument{%
   \captionsetup{format=hang, justification=RaggedRight, font=small, labelfont=bf, labelsep=period, singlelinecheck=true}%
@@ -229,6 +241,10 @@
 \definecolor{terminal-bg}{HTML}{eef1f5}
 \definecolor{terminal-border}{HTML}{d0d7de}
 \usepackage{fvextra}
+% fvextra carga lineno, que desde LaTeX 2025-06-01 escribe unha marca no comezo
+% de cada columna. Unha páxina con algo máis alto ca ela non remataba nunca:
+% LuaLaTeX seguía a crear páxinas ata encher o disco. Aquí non se numeran liñas.
+\IfFormatAtLeastTF{2025-06-01}{\RemoveFromHook{build/column/before}[lineno]}{}
 \fvset{breaklines=true, breakanywhere=true}
 \DefineVerbatimEnvironment{verbatim}{Verbatim}{breaklines=true,breakanywhere=true}
 % Estilo de fonte por defecto: 10,8 pt (\footnotesize) con interliñado pedagóxico (15,4 pt / 1,43x)
@@ -380,28 +396,36 @@
 }
 % ── Iconas FontAwesome5 ───────────────────────────────────────
 \usepackage{fontawesome5}
-\DeclareRobustCommand{\iconwarning}{{\color{orange!80!black}\faExclamationTriangle}}
-\DeclareRobustCommand{\icontip}{{\color{blue!70!black}\faLightbulb}}
-\DeclareRobustCommand{\iconinfo}{{\color{blue!70!black}\faInfoCircle}}
-\DeclareRobustCommand{\iconerror}{{\color{red!70!black}\faTimesCircle}}
-\DeclareRobustCommand{\iconok}{{\color{green!60!black}\faCheckCircle}}
-\DeclareRobustCommand{\iconbug}{{\color{red!60!black}\faBug}}
-\DeclareRobustCommand{\iconglobe}{{\color{blue!60!black}\faGlobe}}
-\DeclareRobustCommand{\icondesktop}{{\color{gray!70!black}\faDesktop}}
-\DeclareRobustCommand{\iconplay}{{\color{green!60!black}\scalebox{0.9}{\faIcon[regular]{play-circle}}}}
-\DeclareRobustCommand{\iconstop}{{\color{red!60!black}\faStop}}
-\DeclareRobustCommand{\iconnote}{{\color{blue!60!black}\faEdit}}
-\DeclareRobustCommand{\iconlock}{{\color{gray!60!black}\faLock}}
-\DeclareRobustCommand{\iconkey}{{\color{orange!70!black}\faKey}}
-\DeclareRobustCommand{\iconfolder}{{\color{orange!60!black}\faFolderOpen}}
-\DeclareRobustCommand{\iconrocket}{{\color{blue!60!black}\faRocket}}
-\DeclareRobustCommand{\icongear}{{\color{gray!60!black}\faCog}}
-\DeclareRobustCommand{\icontarget}{{\color{blue!60!black}\scalebox{0.9}{\faTasks}}}
-\DeclareRobustCommand{\iconpc}{{\color{gray!70!black}\faLaptop}}
-\DeclareRobustCommand{\iconcheck}{{\color{green!60!black}\faCheck}}
-\DeclareRobustCommand{\iconpencil}{{\color{orange!70!black}\scalebox{0.9}{\faIcon{pencil-alt}}}}
-\DeclareRobustCommand{\icontrophy}{{\color{orange!80!black}\scalebox{0.9}{\faTrophy}}}
-\DeclareRobustCommand{\iconban}{{\color{red!70!black}\faBan}}
+% \mdpdfnewicon{nome}{cor}{símbolo} define \iconnome, a orde que escribe
+% emoji.lua, e a cor icon-nome, que md2pdf-night.tex cambia. \leavevmode: ao
+% comezo dunha cela, unha cor posta antes de empezar o parágrafo baixaba o
+% texto unha liña respecto do resto da fila.
+\newcommand{\mdpdfnewicon}[3]{%
+  \colorlet{icon-#1}{#2}%
+  \expandafter\DeclareRobustCommand\csname icon#1\endcsname{%
+    \leavevmode{\color{icon-#1}#3}}}
+\mdpdfnewicon{warning}{orange!80!black}{\faExclamationTriangle}
+\mdpdfnewicon{tip}{blue!70!black}{\faLightbulb}
+\mdpdfnewicon{info}{blue!70!black}{\faInfoCircle}
+\mdpdfnewicon{error}{red!70!black}{\faTimesCircle}
+\mdpdfnewicon{ok}{green!60!black}{\faCheckCircle}
+\mdpdfnewicon{bug}{red!60!black}{\faBug}
+\mdpdfnewicon{globe}{blue!60!black}{\faGlobe}
+\mdpdfnewicon{desktop}{gray!70!black}{\faDesktop}
+\mdpdfnewicon{play}{green!60!black}{\scalebox{0.9}{\faIcon[regular]{play-circle}}}
+\mdpdfnewicon{stop}{red!60!black}{\faStop}
+\mdpdfnewicon{note}{blue!60!black}{\faEdit}
+\mdpdfnewicon{lock}{gray!60!black}{\faLock}
+\mdpdfnewicon{key}{orange!70!black}{\faKey}
+\mdpdfnewicon{folder}{orange!60!black}{\faFolderOpen}
+\mdpdfnewicon{rocket}{blue!60!black}{\faRocket}
+\mdpdfnewicon{gear}{gray!60!black}{\faCog}
+\mdpdfnewicon{target}{blue!60!black}{\scalebox{0.9}{\faTasks}}
+\mdpdfnewicon{pc}{gray!70!black}{\faLaptop}
+\mdpdfnewicon{check}{green!60!black}{\faCheck}
+\mdpdfnewicon{pencil}{orange!70!black}{\scalebox{0.9}{\faIcon{pencil-alt}}}
+\mdpdfnewicon{trophy}{orange!80!black}{\scalebox{0.9}{\faTrophy}}
+\mdpdfnewicon{ban}{red!70!black}{\faBan}
 % ── Ficheiros adxuntos (attach.lua) ───────────────────────────
 % [texto](ruta){.attach}: o ficheiro vai no PDF, tamén entre os adxuntos do
 % documento (embedfile, desde attach.lua). O texto e a icona do clip

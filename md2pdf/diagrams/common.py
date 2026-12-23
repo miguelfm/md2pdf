@@ -1,8 +1,8 @@
-"""Caché, dimensións e saída Markdown compartidas polos diagramas."""
-import hashlib
+"""Medidas dos diagramas e a imaxe Markdown que os substitúe."""
+from __future__ import annotations
+
 import re
 import subprocess
-import tempfile
 from pathlib import Path
 
 FORMAT_BY_ENGINE = {'lualatex': 'pdf', 'docx': 'png', 'html': 'svg'}
@@ -26,15 +26,9 @@ _SVG_TAG_RE = re.compile(rb'<svg\b[^>]*>', re.DOTALL)
 _SVG_VIEWBOX_RE = re.compile(rb'viewBox\s*=\s*["\']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)')
 _PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 
-def cache_dir(name: str) -> Path:
-    path = Path(tempfile.gettempdir()) / f'md2pdf-{name}'
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-def content_hash(content: str, fmt: str, tag: str) -> str:
-    return hashlib.sha1(f'{content}|{fmt}|{tag}'.encode()).hexdigest()[:16]
 
 def natural_size_px(path: Path, fmt: str) -> tuple[float, float] | None:
+    """Ancho e alto en px (0,75 pt), ou None se non se poden ler."""
     try:
         if fmt == 'pdf':
             data = path.read_bytes()
@@ -70,15 +64,20 @@ def natural_size_px(path: Path, fmt: str) -> tuple[float, float] | None:
                 pass
             return None
         if fmt == 'svg':
-            with path.open('rb') as stream: tag = _SVG_TAG_RE.search(stream.read(8192))
+            with path.open('rb') as stream:
+                tag = _SVG_TAG_RE.search(stream.read(8192))
             match = _SVG_VIEWBOX_RE.search(tag.group(0)) if tag else None
             return (float(match.group(1)), float(match.group(2))) if match else None
         if fmt == 'png':
-            with path.open('rb') as stream: head = stream.read(24)
-            if len(head) < 24 or not head.startswith(_PNG_SIGNATURE): return None
-            return float(int.from_bytes(head[16:20], 'big')), float(int.from_bytes(head[20:24], 'big'))
-    except (OSError, ValueError): return None
+            with path.open('rb') as stream:
+                head = stream.read(24)
+            if len(head) == 24 and head.startswith(_PNG_SIGNATURE):
+                return (float(int.from_bytes(head[16:20], 'big')),
+                        float(int.from_bytes(head[20:24], 'big')))
+    except (OSError, ValueError):
+        pass
     return None
+
 
 def dominant_font_size(path: Path, fmt: str) -> float | None:
     """Tamaño de letra que leva máis caracteres, nas unidades de natural_size_px.
@@ -109,22 +108,36 @@ def dominant_font_size(path: Path, fmt: str) -> float | None:
     positive = {size: n for size, n in counts.items() if size > 0}
     return max(positive, key=positive.get) if positive else None
 
+
 def width_attr(path: Path, fmt: str, engine: str, font_px: float) -> str:
+    """Ancho co que a letra do diagrama queda ao tamaño obxectivo."""
     size, textwidth = natural_size_px(path, fmt), TEXTWIDTH_PT.get(engine)
     font_px = dominant_font_size(path, fmt) or font_px
-    if not size or not textwidth or min(size) <= 0 or font_px <= 0: return FALLBACK_WIDTH
+    if not size or not textwidth or min(size) <= 0 or font_px <= 0:
+        return FALLBACK_WIDTH
     width, height = size
     if engine == 'html':
         # Ancho absoluto en em; o CSS (max-width: 100%) só o reduce se non cabe.
-        scale = min(1/font_px, MAX_HEIGHT_PT/TARGET_FONT_PT/height)
-        return f'{width*scale:.2f}em'
-    scale = min(TARGET_FONT_PT/font_px, MAX_HEIGHT_PT/height)
-    return f'{min(100.0, 100.0*width*scale/textwidth):.1f}%'
+        scale = min(1 / font_px, MAX_HEIGHT_PT / TARGET_FONT_PT / height)
+        return f'{width * scale:.2f}em'
+    scale = min(TARGET_FONT_PT / font_px, MAX_HEIGHT_PT / height)
+    return f'{min(100.0, 100.0 * width * scale / textwidth):.1f}%'
 
-def image_block(path: Path, width: str, engine: str) -> str:
+
+def figure(path: Path, engine: str, *, width: str | None = None,
+           height: str | None = None, caption: str = '', identifier: str = '') -> str:
+    """Parágrafo Markdown coa imaxe. Con pé, Pandoc convérteo nunha figura."""
+    attributes = [
+        f'#{identifier}' if identifier else '',
+        f'.{DIAGRAM_CLASS}' if engine == 'html' else '',
+        f'width={width}' if width else '',
+        f'height={height}' if height else '',
+    ]
+    # O pé é texto literal; non permite inxectar Markdown nin LaTeX.
+    text = re.sub(r'([\\\[\]*_`{}<>!])', r'\\\1', ' '.join(caption.split()))
     uri = path.as_posix().replace(' ', '%20').replace('>', '%3E').replace('<', '%3C')
-    classes = f'.{DIAGRAM_CLASS} ' if engine == 'html' else ''
-    image = f'![](<{uri}>){{{classes}width={width}}}'
-    if engine == 'lualatex':
-        return '\n\n```{=latex}\n\\begingroup\\centering\n```\n\n'+image+'\n\n```{=latex}\n\\par\\endgroup\n```\n\n'
+    image = f'![{text}](<{uri}>){{{" ".join(filter(None, attributes))}}}'
+    if engine == 'lualatex' and not caption:
+        return ('\n\n```{=latex}\n\\begingroup\\centering\n```\n\n' + image
+                + '\n\n```{=latex}\n\\par\\endgroup\n```\n\n')
     return f'\n\n{image}\n\n'

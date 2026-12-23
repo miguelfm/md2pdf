@@ -213,12 +213,12 @@ class KeepWithNextTests(unittest.TestCase):
     def test_metadata_transport(self):
         from md2pdf.metadata import _extract_md_metadata
         meta = _extract_md_metadata('---\nkeep-with-next: false # sen reserva\n---\n\nTexto\n')
-        self.assertEqual(meta['keep-with-next'], 'false # sen reserva')
+        self.assertEqual(meta['keep-with-next'], 'false')
         with patch('md2pdf.assets.INSTALL_DIR', ROOT):
             cmd = build_lualatex_cmd(
                 tmp_path='in.md', output_path='out.pdf', template=ROOT / 'md2pdf.latex',
                 toc=False, toc_depth=3, section_numbering='', lang='gl',
-                papersize='a4', highlight='auto', keep_with_next=meta['keep-with-next'],
+                papersize='a4', highlight='auto', filter_options=meta,
             )
         self.assertIn('keep-with-next=false', cmd)
         self.assertNotIn('keep-with-next=false', ' '.join(cmd).replace(
