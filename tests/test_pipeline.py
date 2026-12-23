@@ -212,7 +212,8 @@ class PdfTests(PipelineCase):
             # Texto xirado: LaTeX compono á dereita, onde non cabería
             '```{=latex}\n\\hfill\\rotatebox{90}{' + 'etiqueta ' * 9 + '}\n```\n', '.pdf')
         self.assertNotIn('papel', messages)
-        text = subprocess.run(['pdftotext', path, '-'], capture_output=True, text=True).stdout
+        with pymupdf.open(path) as pdf:
+            text = ''.join(page.get_text() for page in pdf)
         found = re.findall(r'fin(\d+)\.', re.sub(r'[\s↪]+', '', text))
         self.assertEqual({int(n) for n in found}, set(range(next(cells))))
 

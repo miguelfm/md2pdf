@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,7 +25,7 @@ class ProceduralListsPdfTests(unittest.TestCase):
         md_file = self.dir_path / 'doc.md'
         pdf_file = self.dir_path / 'doc.pdf'
         md_file.write_text(md_content, encoding='utf-8')
-        cmd = ['python3', '-m', 'md2pdf', str(md_file), '-o', str(pdf_file)]
+        cmd = [sys.executable, '-m', 'md2pdf', str(md_file), '-o', str(pdf_file)]
         if extra_args:
             cmd.extend(extra_args)
         res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)

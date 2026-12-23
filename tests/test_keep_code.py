@@ -21,7 +21,7 @@ class KeepCodeTests(unittest.TestCase):
             filters.append('keep-code.lua')
         filters.append('hl-lines.lua')
         result = subprocess.run(
-            ['pandoc', '-f', 'markdown', '-t', target,
+            ['pandoc', '--eol=lf', '-f', 'markdown', '-t', target, '-o', '-',
              *(f'--lua-filter={ROOT / f}' for f in filters), *args],
             input=markdown.encode(), capture_output=True, cwd=ROOT,
         )

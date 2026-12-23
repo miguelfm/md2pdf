@@ -20,7 +20,7 @@ FILTERS = [name for name in lualatex.FILTERS
 class KeepWithNextTests(unittest.TestCase):
     def render(self, markdown, *args, target='latex', filters=FILTERS):
         result = subprocess.run(
-            ['pandoc', '-f', 'markdown', '-t', target,
+            ['pandoc', '--eol=lf', '-f', 'markdown', '-t', target, '-o', '-',
              *(f'--lua-filter={ROOT / f}' for f in filters), *args],
             input=markdown.encode(), capture_output=True, cwd=ROOT,
         )
@@ -304,8 +304,8 @@ class KeepWithNextPdfTests(unittest.TestCase):
             result = subprocess.run(cmd, cwd=ROOT, capture_output=True,
                                     text=True, timeout=180)
             self.assertEqual(result.returncode, 0, result.stderr)
-            document = pymupdf.open(output)
-            return [word for page in document for word in page.get_text('words')]
+            with pymupdf.open(output) as document:
+                return [word for page in document for word in page.get_text('words')]
 
     def test_item_after_nested_list_keeps_its_number(self):
         # Despois dunha lista aniñada, a liña en branco tras \Needspace

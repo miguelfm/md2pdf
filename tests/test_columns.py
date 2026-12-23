@@ -46,7 +46,7 @@ def columns(first='.column', second='.column'):
 class ColumnsTests(unittest.TestCase):
     def render(self, markdown, target='latex'):
         result = subprocess.run(
-            ['pandoc', '-f', 'markdown', '-t', target,
+            ['pandoc', '--eol=lf', '-f', 'markdown', '-t', target,
              *(f'--lua-filter={ROOT / f}' for f in FILTERS)],
             input=markdown.encode(), capture_output=True, cwd=ROOT,
         )

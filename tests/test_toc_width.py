@@ -126,15 +126,15 @@ class TocWidthPdfTests(unittest.TestCase):
                                     '---\ntoc-auto-width: false\n---\n\n' + body)
             auto_path, result = auto.result()
             fixed_path, _ = fixed.result()
-            auto, fixed = pymupdf.open(auto_path), pymupdf.open(fixed_path)
-            auto_gap = self.entry_gap(auto[0], title)
-            fixed_gap = self.entry_gap(fixed[0], title)
-            self.assertGreaterEqual(auto_gap, 5.7)
-            self.assertLess(auto_gap, fixed_gap-5)
             self.assertNotIn('md2pdf TOC:', result.stderr)
-            self.assertEqual(len(auto), len(fixed))
-            for index in range(1, len(auto)):
-                self.assertEqual(auto[index].get_pixmap().samples, fixed[index].get_pixmap().samples)
+            with pymupdf.open(auto_path) as auto, pymupdf.open(fixed_path) as fixed:
+                auto_gap = self.entry_gap(auto[0], title)
+                fixed_gap = self.entry_gap(fixed[0], title)
+                self.assertGreaterEqual(auto_gap, 5.7)
+                self.assertLess(auto_gap, fixed_gap-5)
+                self.assertEqual(len(auto), len(fixed))
+                for index in range(1, len(auto)):
+                    self.assertEqual(auto[index].get_pixmap().samples, fixed[index].get_pixmap().samples)
 
     @staticmethod
     def toc_lines(page):
@@ -160,11 +160,11 @@ class TocWidthPdfTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path, result = self.convert(directory, 'separacion', body)
             self.assertNotIn('md2pdf TOC:', result.stderr)
-            pdf = pymupdf.open(path)
-            lines = [line[0] for page in pdf if 'Índice' in page.get_text() for line in self.toc_lines(page)]
-            for ending in endings:
-                full = (title + ' ' + ending).strip()
-                self.assertGreaterEqual(self.entry_gap(pdf[0], full.split()[-1]), 5.7, full)
+            with pymupdf.open(path) as pdf:
+                lines = [line[0] for page in pdf if 'Índice' in page.get_text() for line in self.toc_lines(page)]
+                for ending in endings:
+                    full = (title + ' ' + ending).strip()
+                    self.assertGreaterEqual(self.entry_gap(pdf[0], full.split()[-1]), 5.7, full)
             wrapped = 0
             for line in lines:
                 words = line.split()
@@ -185,7 +185,8 @@ class TocWidthPdfTests(unittest.TestCase):
         body = '# Proba\n\n## Buscar\n\nTexto.\n\n### ' + title + '\n\nTexto.\n\n### Contar: continuar despois de atopar\n\nTexto.\n'
         with tempfile.TemporaryDirectory() as directory:
             path, result = self.convert(directory, 'palabras', body)
-            texts = [line[0] for line in self.toc_lines(pymupdf.open(path)[0])]
+            with pymupdf.open(path) as pdf:
+                texts = [line[0] for line in self.toc_lines(pdf[0])]
             self.assertIn('1.1 Primeira e última ocorrencia:', texts)
             self.assertIn('a mesma busca en dous sentidos 1', texts)
 
@@ -194,10 +195,10 @@ class TocWidthPdfTests(unittest.TestCase):
         text = '# Cifras\n\n\\setcounter{page}{999}\n\n## Introdución\n\nTexto.\n\n## Remate\n\nTexto.\n'
         with tempfile.TemporaryDirectory() as directory:
             path, result = self.convert(directory, 'cifras', text)
-            pdf = pymupdf.open(path)
-            self.assertIn('999', pdf[0].get_text())
-            self.assertGreaterEqual(self.entry_gap(pdf[0], 'Introdución'), 5.7)
             self.assertNotIn('md2pdf TOC:', result.stderr)
+            with pymupdf.open(path) as pdf:
+                self.assertIn('999', pdf[0].get_text())
+                self.assertGreaterEqual(self.entry_gap(pdf[0], 'Introdución'), 5.7)
 
     @unittest.skipIf(_pandoc_version() < (3, 1, 11), 'Pandoc non reenvía os avisos de LaTeX')
     def test_vertical_math_falls_back_explicitly(self):

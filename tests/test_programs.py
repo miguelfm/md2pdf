@@ -77,8 +77,9 @@ class InstallCommandTests(unittest.TestCase):
                          [programs._OTHER_WAYS['mmdc']])
 
     def test_unknown_distribution(self):
-        self.assertEqual(self.commands('', 'dot'),
-                         ['dot: co xestor de paquetes da túa distribución'])
+        with patch.object(programs, 'WINDOWS', False):
+            self.assertEqual(self.commands('', 'dot'),
+                             ['dot: co xestor de paquetes da túa distribución'])
 
     def test_derived_distributions(self):
         for info, system in (({'ID': 'ubuntu', 'ID_LIKE': 'debian'}, 'debian'),

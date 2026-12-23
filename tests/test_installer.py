@@ -213,9 +213,9 @@ class WindowsLauncherTests(unittest.TestCase):
                 self.content(directory).decode(),
                 f'@"{sys.executable}" "{Path(directory) / "md2pdf_runner.py"}" %*\r\n')
 
+    @unittest.skipIf(sys.platform == 'win32', 'en Windows úsase a ruta curta')
     def test_path_outside_the_console_encoding(self):
-        with tempfile.TemporaryDirectory(prefix='María-') as directory, \
-                patch.object(sys, 'platform', 'linux'):
+        with tempfile.TemporaryDirectory(prefix='María-') as directory:
             first, second, _ = self.content(directory).decode().split('\r\n')
             self.assertEqual(first, '@chcp 65001 >nul')
             self.assertIn('María-', second)

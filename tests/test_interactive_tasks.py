@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -138,7 +139,7 @@ Explica brevemente o principio de funcionamento de DNS.
         pdf_file = self.dir_path / 'tarefa.pdf'
         md_file.write_text(md_text, encoding='utf-8')
 
-        cmd = ['python3', '-m', 'md2pdf', str(md_file), '-o', str(pdf_file)]
+        cmd = [sys.executable, '-m', 'md2pdf', str(md_file), '-o', str(pdf_file)]
         res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}")
         self.assertTrue(pdf_file.exists())
