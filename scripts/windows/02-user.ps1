@@ -29,7 +29,7 @@ function Install-System([string[]]$Names) {
     $script = Join-Path $local '01-system.ps1'
     $log = Join-Path $local '01-system.log'
     Write-Host "Falta: $($Names -join ', '). Instalase noutra ventana, que pide permiso de administrador."
-    Write-Host 'Pode tardar bastante se hai que instalar TeX Live.'
+    Write-Host 'Pode tardar varios minutos.'
     try {
         $process = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -Only $($Names -join ',') -Log `"$log`""
         if ($process.ExitCode -ne 0) { Write-Warning "Algo fallou. O detalle esta en $log" }

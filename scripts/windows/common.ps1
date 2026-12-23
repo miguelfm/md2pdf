@@ -2,16 +2,18 @@
 # PowerShell le os .ps1 na codificacion ANSI do sistema, non en UTF-8.
 $ErrorActionPreference = 'Stop'
 
-# Que hai que instalar, con que programa se sabe que esta e o seu paquete de
-# Chocolatey. ALLUSERS: se non, Pandoc instalase so para a conta que da permiso.
+# Que hai que instalar, como se sabe que esta (o programa ou unha comprobacion) e
+# o seu nome en winget. TeX Live non esta en winget: ten o seu propio instalador.
+# vcredist son as bibliotecas de Visual C++: precisaas PyMuPDF e non as trae Python.
 $components = @(
-    @{ Name = 'python';     Packages = 'vcredist140', 'python' },
-    @{ Name = 'pandoc';     Program = 'pandoc.exe';     Packages = 'pandoc'; Options = '--install-arguments=ALLUSERS=1' },
-    @{ Name = 'graphviz';   Program = 'dot.exe';        Packages = 'graphviz' },
-    @{ Name = 'd2';         Program = 'd2.exe';         Packages = 'd2' },
-    @{ Name = 'nodejs';     Program = 'node.exe';       Packages = 'nodejs-lts' },
-    @{ Name = 'sumatrapdf'; Program = 'SumatraPDF.exe'; Packages = 'sumatrapdf' },
-    @{ Name = 'texlive';    Program = 'tlmgr.bat';      Packages = 'texlive' }
+    @{ Name = 'vcredist';   Program = "$env:WINDIR\System32\msvcp140.dll"; Package = 'Microsoft.VCRedist.2015+.x64' },
+    @{ Name = 'python';     Test = { Find-Python };     Package = 'Python.Python.3.14' },
+    @{ Name = 'pandoc';     Program = 'pandoc.exe';     Package = 'JohnMacFarlane.Pandoc' },
+    @{ Name = 'graphviz';   Program = 'dot.exe';        Package = 'Graphviz.Graphviz' },
+    @{ Name = 'd2';         Program = 'd2.exe';         Package = 'Terrastruct.D2' },
+    @{ Name = 'nodejs';     Program = 'node.exe';       Package = 'OpenJS.NodeJS.LTS' },
+    @{ Name = 'sumatrapdf'; Program = 'SumatraPDF.exe'; Package = 'SumatraPDF.SumatraPDF' },
+    @{ Name = 'texlive';    Test = { Test-TexLive } }
 )
 
 # O que usan md2pdf.latex e o preambulo e non trae un TeX Live basico. E a mesma
@@ -35,9 +37,10 @@ function Test-Administrator {
 
 function Invoke-Logged([string]$Command, [string[]]$Arguments) {
     # Lanzado sen mais, nin a saida nin os erros chegarian ao rexistro. Con
-    # 'Stop', calquera aviso do programa seria un fallo.
+    # 'Stop', calquera aviso do programa seria un fallo. As linas sen palabras son
+    # de barras de progreso, e as de RemoteException, linas baleiras de erros.
     $ErrorActionPreference = 'Continue'
-    & $Command @Arguments 2>&1 | ForEach-Object { "$_" } | Out-Host
+    & $Command @Arguments 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match '[a-z]{3}' -and $_ -notlike '*.RemoteException' } | Out-Host
 }
 
 function Invoke-Checked([string]$Command, [string[]]$Arguments, [int[]]$Success = 0) {
@@ -66,6 +69,16 @@ function Find-Python {
     }
 }
 
+function Test-TexLive {
+    # O formato e o derradeiro que fai o instalador: sen el, quedou a medias
+    @(Get-Command tlmgr.bat, kpsewhich.exe -ErrorAction SilentlyContinue).Count -eq 2 -and (& kpsewhich.exe --engine=luahbtex lualatex.fmt)
+}
+
+function Test-Component($Component) {
+    Update-Path
+    if ($Component.Test) { [bool](& $Component.Test) } else { [bool](Get-Command $Component.Program -ErrorAction SilentlyContinue) }
+}
+
 function Get-MissingTexPackages {
     $installed = @(& tlmgr.bat info --only-installed --data name)
     $texPackages.Split(' ') | Where-Object { $installed -notcontains $_ }
@@ -73,10 +86,8 @@ function Get-MissingTexPackages {
 
 function Get-MissingComponents {
     # O que non atopa a conta que executa isto
-    Update-Path
-    if (-not (Find-Python)) { 'python' }
-    foreach ($component in $components | Where-Object { $_.Program }) {
-        if (-not (Get-Command $component.Program -ErrorAction SilentlyContinue)) { $component.Name }
+    foreach ($component in $components) {
+        if (-not (Test-Component $component)) { $component.Name }
     }
     if ((Get-Command tlmgr.bat -ErrorAction SilentlyContinue) -and (Get-MissingTexPackages)) { 'tex-packages' }
     if ($fonts | Where-Object { -not (Test-Path "$env:WINDIR\Fonts\$($_.File).*") }) { 'fonts' }

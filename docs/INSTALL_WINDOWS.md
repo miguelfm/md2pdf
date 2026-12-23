@@ -12,16 +12,16 @@ Clone the repository, or download and extract its ZIP, wherever you like. From i
 powershell -ExecutionPolicy Bypass -File .\scripts\windows\02-user.ps1
 ```
 
-If something is missing, Windows asks for permission once and a second window installs it for every account of the computer; TeX Live can take considerable time and several GB of disk space. Then the script goes on by itself:
+If something is missing, Windows asks for permission once and a second window installs it for every account of the computer. Then the script goes on by itself. On a clean Windows 11 with a fast connection, everything takes about five minutes and 2.5 GB of disk space:
 
-1. **Programs**, through [Chocolatey](https://chocolatey.org/), which is installed too if needed: Python, Pandoc, TeX Live, Graphviz, D2, Node.js, and SumatraPDF. Whatever your account can already use is left as it is.
-2. **TeX packages** through `tlmgr`, and the static **fonts** Source Sans 3, Source Serif 4, Source Code Pro, and JetBrains Mono from their official releases. md2pdf uses Source Code Pro for monospaced text; JetBrains Mono is there for your own configurations.
+1. **Programs**, through [winget](https://learn.microsoft.com/windows/package-manager/winget/), the package manager of Windows 11: Python, Pandoc, Graphviz, D2, Node.js, SumatraPDF, and the Visual C++ runtime. Whatever your account can already use is left as it is, however it was installed.
+2. **TeX Live**, which is not in winget, with its own installer: the basic scheme and, through `tlmgr`, the packages that md2pdf uses, and the static **fonts** Source Sans 3, Source Serif 4, Source Code Pro, and JetBrains Mono from their official releases. md2pdf uses Source Code Pro for monospaced text; JetBrains Mono is there for your own configurations.
 3. **Mermaid CLI** through npm, for your account, with the browser that it uses.
 4. **md2pdf** itself, with `install-md2pdf.py`: it creates a private Python environment with the optional libraries, adds to your `PATH` what is missing from it, and converts [scripts/proba.md](../scripts/proba.md), which has one diagram of each kind, into PDF, DOCX, and HTML to check that everything works.
 
 Open a new terminal afterwards. You can delete the downloaded repository: the installation does not depend on it.
 
-Add `-NoMermaid` to do without Node.js and Mermaid. Run the script again whenever you want: it only installs what is missing, so it also repairs an incomplete installation or one made with an older version of the scripts.
+Add `-NoMermaid` to do without Node.js and Mermaid, which take half of that space. Run the script again whenever you want: it only installs what is missing, so it also repairs an incomplete installation or one made with an older version of the scripts.
 
 ### Which command to use in each terminal
 
@@ -37,7 +37,8 @@ The launchers are `%LOCALAPPDATA%\md2pdf\md2pdf.cmd` and, for Git Bash, `%LOCALA
 - The script ends with the list of what could not be installed, and md2pdf is installed anyway. Run it again to retry.
 - The output of the elevated window is kept in `%TEMP%\md2pdf-instalador\01-system.log`.
 - `Executa este script nun PowerShell normal`: the terminal is elevated. Open one that is not; the script asks for permission when it needs it.
-- Download failures: check network and proxy access to Chocolatey, GitHub, CTAN, npm, and PyPI.
+- Download failures: check network and proxy access to winget (`cdn.winget.microsoft.com` and the site of each program), CTAN, GitHub, npm, and PyPI.
+- `winget non funciona`: some customized Windows images do not include it. Install [App Installer](https://aka.ms/getwinget) from Microsoft and run the script again.
 - Without administrator credentials, the programs cannot be installed. If Python and Pandoc are already there, md2pdf is installed with whatever is available.
 - `01-system.ps1` can also be run on its own, in an administrator PowerShell, for example to prepare a classroom computer for all its accounts. Each person then runs `02-user.ps1`.
 - TeX Live is frozen every spring. If yours is from a previous year, its packages come from the [TeX Live archive](https://www.tug.org/historic/).
@@ -51,25 +52,30 @@ The following steps explain the components individually. They are an alternative
 In **PowerShell as Administrator**:
 
 ```powershell
-choco install vcredist140 python graphviz d2 sumatrapdf -y
-choco install pandoc -y --install-arguments="ALLUSERS=1"
+foreach ($id in 'Microsoft.VCRedist.2015+.x64', 'Python.Python.3.14', 'JohnMacFarlane.Pandoc', 'Graphviz.Graphviz', 'Terrastruct.D2', 'SumatraPDF.SumatraPDF') {
+    winget install --id $id --exact --source winget --scope machine
+}
 ```
 
-`vcredist140` supplies the Visual C++ runtime used by the Python installation. `ALLUSERS=1` installs Pandoc for every account; otherwise only the administrator who installs it can use it. Graphviz and D2 draw their respective diagrams. SumatraPDF is useful for previewing because it can reload a regenerated PDF without holding a blocking file lock.
+`--scope machine` installs for every account; without it, only the administrator who installs some of these programs can use them. PyMuPDF, one of the Python libraries, needs the Visual C++ runtime. Graphviz and D2 draw their respective diagrams. SumatraPDF is useful for previewing because it can reload a regenerated PDF without holding a blocking file lock.
 
 Do not use the Python from the Microsoft Store: it keeps its files where other programs cannot see them, and the installer refuses it.
 
-If you prefer winget, `winget install Graphviz.Graphviz` leaves `dot` out of the `PATH`: the Graphviz installer does not add it. md2pdf looks for it in its usual directory, and `install-md2pdf.py` adds that directory to your `PATH`.
+The Graphviz installer leaves `dot` out of the `PATH`. md2pdf looks for it in its usual directory, and `install-md2pdf.py` adds that directory to your `PATH`.
+
+[SVG images](README.md#svg-images) need nothing else: Microsoft Edge draws them, or the browser that Mermaid CLI installs.
 
 ### 2. TeX Live
 
 In an administrator PowerShell:
 
 ```powershell
-choco install texlive -y
+curl.exe -L -o "$env:TEMP\install-tl.zip" https://mirror.ctan.org/systems/texlive/tlnet/install-tl.zip
+tar.exe -xf "$env:TEMP\install-tl.zip" -C $env:TEMP
+& (Get-Item "$env:TEMP\install-tl-*\install-tl-windows.bat") -no-gui -no-interaction -scheme basic -no-doc-install -no-src-install
 ```
 
-Installation can take 15–30 minutes or longer depending on downloads and package selection. Inspect Task Manager for `install-tl`/TeX Live processes if it appears idle. Reopen the terminal afterward and verify:
+Leave out the options after `-no-interaction` for the complete TeX Live, which includes every package but takes several GB and much longer. Reopen the terminal afterward and verify:
 
 ```powershell
 lualatex --version
@@ -103,7 +109,7 @@ tlmgr update --all
 Mermaid CLI (`mmdc`) renders Mermaid fences. Without it, blocks remain code with a warning; strict mode fails. To install, use administrator PowerShell for Node.js:
 
 ```powershell
-choco install nodejs-lts -y
+winget install --id OpenJS.NodeJS.LTS --exact --source winget --scope machine
 ```
 
 Reopen a normal terminal, then install the user-facing renderer:
@@ -322,18 +328,21 @@ Get-History | Where-Object { $_.CommandLine -like "tlmgr install*" }
 For deliberate maintenance, review the changes requested by your package manager:
 
 ```powershell
-choco upgrade all -y
+winget upgrade --all
 tlmgr update --all
 ```
+
+Older versions of the installation scripts used Chocolatey. Its programs keep working, and the scripts leave them alone. To move one to winget, remove it with `choco uninstall` and run `02-user.ps1` again.
 
 ## Differences from Arch Linux
 
 | Component | Arch Linux | Windows 11 |
 |---|---|---|
-| Package manager | `pacman` | Chocolatey / winget; `tlmgr` for TeX |
+| Package manager | `pacman` | winget; `tlmgr` for TeX |
 | TeX | Distribution packages | TeX Live plus `tlmgr` |
 | Mermaid | `mermaid-cli` | Node.js plus npm Mermaid CLI |
-| Graphviz, D2 | `graphviz`, `d2` | Chocolatey `graphviz`, `d2` |
+| Graphviz, D2 | `graphviz`, `d2` | winget `Graphviz.Graphviz`, `Terrastruct.D2` |
+| SVG images | Browser or `librsvg` | Edge, already installed |
 | Fonts | System font packages | Static font files installed for all users |
 | Current code font | Source Code Pro | Source Code Pro |
 | Math font | `otf-stix` | `stix2-otf` |
@@ -356,4 +365,4 @@ The installer reports missing components and pins the Python interpreter in the 
 python install-md2pdf.py --remove
 ```
 
-It removes the program, its private Python environment, its cache, and its `PATH` entries. The programs installed through Chocolatey stay; remove those you do not need with `choco uninstall`.
+It removes the program, its private Python environment, its cache, and its `PATH` entries. The programs stay; remove those you do not need in **Settings → Apps** or with `winget uninstall`. TeX Live has its own uninstaller, `C:\texlive\2026\tlpkg\installer\uninst.bat`.
