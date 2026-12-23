@@ -74,7 +74,9 @@ Missing resources generate a warning and retain the original link; strict mode p
 
 ## Supported HTML options
 
-IMS reuses HTML output, including `--no-toc`, `--no-number`, `--no-callouts`, `--no-metadata`, `--night`, `--print`, `--plain`, `--strict`, `--toc-depth`, `--lang`, `--highlight`, and an HTML `--template`.
+IMS reuses HTML output, including `--no-toc`, `--no-number`, `--no-callouts`, `--no-metadata`, `--night`, `--print`, `--plain`, `--strict`, `--toc-depth`, `--lang`, `--highlight`, `--timeout`, and an HTML `--template`. `-j N` converts N documents at a time.
+
+If a document cannot be converted, md2pdf still tries the others, so that every error is reported at once, but writes no ZIP.
 
 `--titlepage` does not apply. `--watch` is not implemented for IMS. `-o/--output` is not used; provide the destination directly to `--ims`.
 

@@ -16,7 +16,8 @@ The engine uses Pandoc's HTML5 writer directly, without an intermediate site gen
 | `md2pdf/engines/html.py` | Pandoc command construction |
 | `md2pdf.html` | HTML5 template |
 | `md2pdf.css` | Typography, responsive layout, callouts, tables, figures, and printing |
-| `html.lua` | HTML callout semantics, captions, and cross-references |
+| `figure-captions.lua` | Numbering of figures and tables, and their references |
+| `html.lua` | HTML callout semantics, image descriptions, and table wrappers |
 | `md2pdf/diagrams/` | Shared diagram pipeline, requesting SVG for HTML |
 
 Pandoc runs with `--embed-resources`, incorporating CSS, local images, and SVG into the `.html` file.
@@ -30,7 +31,7 @@ Pandoc runs with `--embed-resources`, incorporating CSS, local images, and SVG i
 - Syntax highlighting and `hl="1,3,5-7"` for selected code lines.
 - Terminal blocks (`bash`, `sh`, `.terminal`, etc.) with distinct backgrounds and borders in day, night, and print modes.
 - Compact code blocks (`.compact` or `code-compact-threshold`).
-- Numbered figures and tables; legacy `*Figura N. ...*` captions are normalized before the HTML filter to avoid duplicate numbering.
+- Numbered figures and tables; the number of a legacy `*Figura N. ...*` caption is replaced to avoid duplicates.
 - `@fig:`, `@tbl:`, and `@tab:` references as internal links.
 - Mermaid, D2, Graphviz, and Vega-Lite rendered as SVG.
 - Footnotes and MathML equations.
@@ -45,14 +46,13 @@ LaTeX pagination rules (`needspace`, `longtable`, `small-table.lua`, etc.) do no
 - A legacy figure caption supplies `alt` text when the image has no alternative text.
 - Informative images without `alt` trigger a warning. Purely decorative images can use `{.decorative}`.
 - Final-output checks detect duplicate IDs, broken internal links, missing `aria-labelledby` targets, and unresolved `@fig:`/`@tbl:` references.
-- With `--strict`, these problems invalidate the output and the generated HTML is removed.
+- With `--strict`, a document with these problems is not written.
 
 Checks run on the final HTML, covering elements introduced by filters and Pandoc. They address specific structural issues; they are not a complete accessibility audit.
 
 ## Limits
 
 - `--titlepage` does not apply; the title is part of the HTML page.
-- DOCX still does not resolve md2pdf's custom `@fig:`/`@tbl:` references.
 - Screen HTML is responsive rather than an imitation of an A4 page. `@media print` defines a basic A4 layout for browser printing.
 - Vega-Lite charts are static; tooltips and interactivity are not retained.
 - Task answers remain in local browser storage. There is no server-side submission or synchronization service.
@@ -61,7 +61,7 @@ Checks run on the final HTML, covering elements introduced by filters and Pandoc
 
 | Output engine | Diagram format |
 |---|---|
-| LuaLaTeX | PDF |
+| LuaLaTeX | PDF; PNG for D2 |
 | DOCX | PNG |
 | HTML5 | SVG |
 

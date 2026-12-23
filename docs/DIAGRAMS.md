@@ -21,7 +21,7 @@ graph {
 ```
 ````
 
-An identifier and caption produce a standard Pandoc image/figure. md2pdf resolves `@fig:...` in LuaLaTeX and HTML without `pandoc-crossref`; DOCX does not currently resolve these references. Do not combine `caption` with a second manual “Figure N.” caption for the same figure. Captions are literal text, rather than rich Markdown. Without a caption, ID, or height, the historical centering wrapper is retained.
+An identifier and caption produce a standard Pandoc image/figure. `@fig:...` references work in the three formats, without `pandoc-crossref`. Do not combine `caption` with a second manual “Figure N.” caption for the same figure. Captions are literal text, rather than rich Markdown. A diagram without a caption is centered, but has no number.
 
 ## Options
 
@@ -35,11 +35,11 @@ An identifier and caption produce a standard Pandoc image/figure. md2pdf resolve
 
 Dimensions must be positive and use `%`, `px`, `pt`, `cm`, `mm`, or `in`. With only width or height, Pandoc handles aspect ratio. Explicitly setting both may distort the image.
 
-D2 light themes use IDs `0–8`, `100–105`, or `300–303`; SVG dark themes include `200–201`. Its default padding is 100 pixels. TALA requires its engine and applicable license.
+D2 light themes use IDs `0–8`, `100–105`, or `300–303`; SVG dark themes include `200–201`. md2pdf draws it with a padding of 5 pixels, instead of D2's 100, unless `pad` says otherwise. TALA requires its engine and applicable license.
 
 Mermaid theme values are `base`, `dark`, `default`, `forest`, `neutral`, `neo`, `neo-dark`, `redux`, `redux-dark`, `redux-color`, `redux-dark-color`, and `null`. Availability depends on the installed Mermaid CLI; newer themes and looks require compatible versions. Internal directives such as `%%{init: ...}%%` remain usable.
 
-An invalid value preserves the block as code and emits a warning. Arbitrary command-line arguments are not accepted. Renderer requirements can differ by output: LuaLaTeX requests PDF, DOCX requests PNG, and HTML requests SVG.
+An invalid value preserves the block as code and emits a warning. Arbitrary command-line arguments are not accepted. Renderer requirements can differ by output: LuaLaTeX requests PDF, DOCX requests PNG, and HTML requests SVG. D2 is the exception: its PDF export is an 8×8-inch sheet with the diagram as a picture, so LuaLaTeX receives a PNG. PNG diagrams are drawn at three times their size, about 300 dpi on paper.
 
 ## Document defaults
 
@@ -76,15 +76,23 @@ The same settings work in `metadata.yaml`. Precedence is evaluated per option:
 
 ## Paths, caching, and trust
 
-Renderer subprocesses run in the Markdown file's directory. D2 creates a temporary source there to resolve relative imports; this requires write permission, and the temporary file is removed afterward. External resources are not automatically downloaded or packaged.
+Renderers run in the Markdown file's directory, so relative imports and images start there, but write nothing in it. Up to four diagrams are drawn at once. External resources are not automatically downloaded or packaged.
 
-Cache keys account for rendering options and the source directory. Figure attributes do not require rerendering. Blocks that suggest external dependencies (`@`, `image`, or `icon`) bypass reuse: this is a conservative policy rather than a dependency parser.
+Diagrams are cached for each user, and those unused for 60 days are deleted:
 
-The key includes the launcher's path, size, and modification time, the source directory, and Mermaid's Puppeteer configuration. This detects launcher changes, but cannot detect every internal Node/Chromium or font update. If necessary, remove the affected renderer's temporary md2pdf cache directory. Vega-Lite keys also include the installed `vl-convert-python` version. Each renderer also has a `render_tag` that is bumped when its output changes, such as the Vega-Lite font fix, so that only its cached diagrams are rebuilt.
+| System | Cache directory |
+|---|---|
+| Linux | `$XDG_CACHE_HOME/md2pdf/diagrams`, normally `~/.cache/md2pdf/diagrams` |
+| macOS | `~/Library/Caches/md2pdf/diagrams` |
+| Windows | `%LOCALAPPDATA%\md2pdf\cache\diagrams` |
 
-Outputs are published through atomic replacement after a successful run and format validation. Cached files are checked on reuse; a damaged entry triggers a warning and regeneration. An invalid result never replaces a valid entry. Cache-key changes may cause a one-time rebuild without requiring manual cache deletion.
+A diagram is redrawn when its text, its rendering options, or the program change. Figure attributes, such as the width or the caption, do not count. A block that cites other files (D2 imports and icons, Graphviz or Mermaid images) is always redrawn, because those files can change on their own.
 
-Fences of three or more backticks or tildes are recognized in one pass. A diagram shown as an example inside a longer fence is not executed. Detection supports document-level blocks with up to three leading spaces; it does not implement Pandoc's entire list and blockquote grammar.
+A program is recognized by the path, size, and modification time of its launcher. An update that leaves the launcher as it was, such as one of Chromium or of a font, goes unnoticed: delete the cache directory then. Vega-Lite uses the installed `vl-convert-python` version instead. Each renderer also has a `render_tag` that is bumped when its output changes, so that only its diagrams are rebuilt.
+
+Outputs are published through atomic replacement after a successful run and format validation. Cached files are checked on reuse; a damaged entry triggers a warning and regeneration. An invalid result never replaces a valid entry.
+
+Fences of three or more backticks or tildes are recognized in one pass. A diagram shown as an example inside a longer fence is not executed. One inside a list item is drawn and stays in its item. Those inside quotations are left as code, unless the quotation is a callout.
 
 **Attribute validation does not sandbox the diagram languages. Process trusted documents only.**
 
@@ -107,7 +115,7 @@ python -m pip install PyMuPDF Pillow
 python install-md2pdf.py
 ```
 
-These libraries are optional for existing installations. The installer also checks for `mmdc`, `d2`, `dot`, `vl-convert-python`, PyYAML, and `xurl`; it does not install dependencies. Launchers use the interpreter selected at installation time. If that interpreter or virtual environment moves, rerun the installer with the intended Python.
+These libraries are optional for existing installations. The installer also reports which renderers, libraries, and LaTeX packages are missing; it does not install them. Launchers use the interpreter selected at installation time. If that interpreter or virtual environment moves, rerun the installer with the intended Python.
 
 | Format | Validation |
 |---|---|
@@ -124,6 +132,7 @@ The target label size is **12 pt in PDF** and **`.96rem` in HTML**, close to the
 - It measures the most prevalent text size in the generated PDF using PyMuPDF, or SVG `font-size` attributes. For PNG, or without a measurement library, it uses the renderer's nominal size.
 - Graphviz renders graph, node, and edge text at 12 pt. Explicit `fontsize` and `fontname` attributes take precedence.
 - Mermaid renders with `fontSize: 16px` (12 pt at 96 DPI). md2pdf queries `mmdc --help` once and adds `--pdfFit` only when supported; Mermaid CLI 12 removed it.
+- PNG diagrams, including those of D2 in PDF, count three pixels for each one of the drawing, and end up at the same text size as the others.
 - Graphviz, Mermaid, and Vega-Lite use Source Sans 3; D2 retains its renderer-specific font behavior. For Vega-Lite the family must be quoted, `"Source Sans 3"`: unquoted, the trailing `3` makes it invalid CSS and vl-convert falls back to Times New Roman, which earlier verification mistook for an unresolved OTF font.
 - Width is limited to the text line and height to 560 pt (about 20 cm). A diagram that cannot fit at the target size is reduced.
 
@@ -146,6 +155,7 @@ python -m unittest discover -s tests -v
 
 ## Renderer architecture
 
-- **Protocol and base class** (`md2pdf.diagrams.base`): `Renderer` defines the contract. `BaseRenderer` provides executable lookup (`find_executable`), cache fingerprints (`cache_tag`), option filtering (`filter_render_options`), and missing-dependency messages.
-- **Adapters** (`md2pdf.diagrams.renderers`, `md2pdf.diagrams.vegalite`): `MermaidRenderer`, `D2Renderer`, `GraphvizRenderer`, and `VegaLiteRenderer` declare `allowed_options`, `boolean_flags`, and `render_option_keys`, and implement `validate_option`.
-- **Processor** (`md2pdf.diagrams.processor`): `process_diagrams` handles the single-pass scan, hash-based caching (a truncated SHA-1 content digest), and common Pandoc figure attributes (`width`, `height`, `caption`, `id`), delegating renderer-specific behavior to the adapters.
+- **`base.py`**: `BaseRenderer`, with what every type of diagram has to offer, and `run_tool`, which runs its program with a time limit.
+- **`renderers.py`** and **`vegalite.py`**: one class for each program. It declares its fence languages, executables, and options with their valid values, and implements `render()`. A new renderer only has to be added to the `RENDERERS` list.
+- **`processor.py`**: finds the blocks, applies their options and the document defaults, draws what is not in the cache, and writes the images into the Markdown.
+- **`cache.py`**, **`validation.py`**, and **`common.py`**: cache directory and expiry, checks of the generated files, and size of the figures.

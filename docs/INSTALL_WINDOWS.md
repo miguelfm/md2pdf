@@ -27,7 +27,7 @@ Alternatively, open **Terminal (Admin)** from Windows+X, change into the checkou
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\01-system.ps1
 ```
 
-The script installs dependencies and TeX packages, downloads official Adobe/JetBrains release ZIPs, and installs static Source Serif 4, Source Sans 3, Source Code Pro, and JetBrains Mono fonts for all users. Downloads remain under `scripts/windows/fonts/`.
+The script installs dependencies and TeX packages, downloads official Adobe/JetBrains release ZIPs, and installs static Source Serif 4, Source Sans 3, Source Code Pro, and JetBrains Mono fonts for all users. What is already installed is not downloaded again. Downloads remain under `scripts/windows/fonts/`.
 
 **Current font selection:** md2pdf uses Source Code Pro for monospaced text. JetBrains Mono is installed by the script too, but is not selected automatically by the current code.
 
@@ -109,7 +109,7 @@ tlmgr install attachfile2 booktabs caption embedfile enumitem float fontawesome5
 For a missing `xxx.sty`, search its owning package and install it:
 
 ```powershell
-tlmgr search --file xxx.sty
+tlmgr search --global --file xxx.sty
 tlmgr install package-name
 ```
 
@@ -135,7 +135,7 @@ npm install -g @mermaid-js/mermaid-cli
 mmdc --version
 ```
 
-Puppeteer/Chromium download and first-run behavior depend on the installed Mermaid package. Rendering can require a substantial browser download. Cached diagrams are stored under `%TEMP%\md2pdf-mermaid\`.
+Puppeteer/Chromium download and first-run behavior depend on the installed Mermaid package. Rendering can require a substantial browser download. Drawn diagrams are kept in `%LOCALAPPDATA%\md2pdf\cache\diagrams`.
 
 ### 5. Fonts
 
@@ -188,7 +188,7 @@ A successful conversion checks the basic Pandoc/LuaLaTeX/font setup. It is not a
 
 ### 7. Install md2pdf
 
-Keep the **complete checkout**, including the `md2pdf/` package, templates, preamble, theme, syntax definition, Lua filters, and installer. Copying a selected subset can omit new assets. For example:
+Keep the **complete checkout**, including the `md2pdf/` package, templates, preamble, theme, syntax definition, Lua filters, and installer. The installer stops if any file is missing. For example:
 
 ```powershell
 cd C:\Users\YourUser\Projects\md2pdf
@@ -258,7 +258,7 @@ python install-md2pdf.py
 
 ### Missing special characters / `UnicodeEncodeError`
 
-A legacy Windows console encoding such as cp1252 cannot represent every Unicode character. Enable Python UTF-8 mode for the user, then reopen the terminal:
+A legacy Windows console encoding such as cp1252 cannot represent every Unicode character; md2pdf then writes `?` in its messages, and the documents are not affected. To see the messages in full, enable Python UTF-8 mode for the user, then reopen the terminal:
 
 ```powershell
 [Environment]::SetEnvironmentVariable("PYTHONUTF8", "1", "User")
@@ -307,7 +307,7 @@ A nonempty file alone does **not** establish that the build is valid. Inspect th
 
 A recursive `p{}` redefinition such as `\newcolumntype{p}[1]{...p{#1}}` can loop with LuaLaTeX/fontspec/polyglossia. Do not add it to the preamble; the table filter handles top alignment.
 
-Large raster images or vector PDFs without explicit size can also hang in the current pipeline. Give them `{width=100%}` or another suitable explicit width; see [the image guide](README.md#images-and-figures).
+md2pdf stops a conversion after ten minutes. Change the limit with `--timeout`, in seconds.
 
 ### `Undefined control sequence`
 
@@ -325,12 +325,12 @@ Windows PowerShell may alias `curl` to `Invoke-WebRequest`. Call the native exec
 curl.exe -L -o archive.zip "https://example.com/archive.zip"
 ```
 
-### Babel reports `Unknown option 'galician'`
+### `No hyphenation patterns were loaded for` Galician
 
-The default language is Galician; install its support even if you are testing the default command:
+The default language is Galician; install its patterns even if you are testing the default command:
 
 ```powershell
-tlmgr install babel-galician hyphen-galician
+tlmgr install hyphen-galician
 ```
 
 ### Administrator operations
@@ -378,4 +378,4 @@ python -m pip install PyMuPDF Pillow PyYAML "vl-convert-python>=1.7,<2"
 python install-md2pdf.py
 ```
 
-The installer reports detected components and pins that interpreter in the `.cmd` launcher. Reinstall when changing Python. See [DIAGRAMS.md](DIAGRAMS.md) for validation levels, caching, and strict mode, and [VEGA-LITE.md](VEGA-LITE.md) for chart data restrictions. Damaged cache entries are regenerated automatically.
+The installer reports missing components and pins that interpreter in the `.cmd` launcher. Reinstall when changing Python. See [DIAGRAMS.md](DIAGRAMS.md) for validation levels, caching, and strict mode, and [VEGA-LITE.md](VEGA-LITE.md) for chart data restrictions. Damaged cache entries are regenerated automatically.

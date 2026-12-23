@@ -26,8 +26,10 @@ from their extension, and other files `application/octet-stream`; set
 In HTML the link points to the file and has a `download` attribute. In DOCX
 and the other outputs it stays an ordinary link.
 
-The path is relative to the document's directory. A missing file or a URL
-stops the conversion, so no PDF is produced with an empty attachment.
+The path is relative to the document's directory. If it contains spaces,
+write it between angle brackets: `[text](<my file.java>){.attach}`. A missing
+file or a URL stops the conversion, so no PDF is produced with an empty
+attachment. So does a file name with `#`, `%`, or `~`, which LaTeX cannot open.
 
 ## Viewer support
 

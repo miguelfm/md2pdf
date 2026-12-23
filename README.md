@@ -26,14 +26,14 @@ IMS is a packaging layer over HTML, rather than a separate rendering engine.
 
 ## Highlights
 
-- Convert a file, several files, or a directory; use `--watch` to rebuild while you edit.
+- Convert a file, several files, or a directory, several documents at a time with `-j`; use `--watch` to rebuild while you edit.
 - Render **Mermaid, D2, Graphviz, and Vega-Lite** blocks using optional renderers, with caching and output validation.
 - Use syntax highlighting, highlighted code lines, compact listings, and distinct terminal blocks.
 - Add callouts, numbered figures and tables, cross-references, footnotes, and equations.
 - Fit PDF tables of contents to their entries while preserving wrapping and page-number spacing; [details and opt-out](docs/README.md#table-of-contents-width).
 - Share course metadata between documents and optionally generate a PDF title page.
 - Select a warm reading palette with `--night`, a print palette with `--print`, or serif PDF body text with `--serif`.
-- Catch structural Markdown problems and failed diagrams with `--strict`; HTML also checks internal links, IDs, and image descriptions.
+- Catch structural Markdown problems, failed diagrams, and content that falls off a PDF page with `--strict`; HTML also checks internal links, IDs, and image descriptions.
 
 ## Get started
 
@@ -47,7 +47,7 @@ Clone the repository, or download and extract its ZIP, then open a terminal in i
 python install-md2pdf.py
 ```
 
-The installer copies the application and its assets into your user directories. It checks dependencies but does not install them. Add the launcher directory to `PATH` if prompted, then reopen your terminal.
+The installer copies the application and its assets into your user directories. It reports missing dependencies but does not install them. Add the launcher directory to `PATH` if prompted, then reopen your terminal.
 
 ```sh
 # PDF, with English document language
@@ -121,7 +121,7 @@ Use one level-one heading for the document title, start sections at `##`, and le
 
 ## Current limits
 
-PDF, HTML, and DOCX share a source format, but their features differ. DOCX does not implement md2pdf's figure/table cross-references or line highlighting. Vega-Lite charts are static. Diagrams require their corresponding renderer, and visual checks are still needed for final documents.
+PDF, HTML, and DOCX share a source format, but their features differ. DOCX has no line highlighting, title page, or print layout. Vega-Lite charts are static. Diagrams require their corresponding renderer, and visual checks are still needed for final documents.
 
 Process Markdown from trusted sources: Pandoc, LaTeX, and the diagram tools are not a sandbox. Read the [diagram guide](docs/DIAGRAMS.md#paths-caching-and-trust) for renderer and resource restrictions.
 

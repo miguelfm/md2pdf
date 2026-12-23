@@ -168,9 +168,10 @@ activity: "A01: Control structures"
 | `school` | Lower title-page block |
 | `course` | Academic year / course text on the title page |
 | `author` | Metadata, HTML header; title-page fallback for absent school |
-| `keywords` | PDF/HTML metadata, as a comma-separated string |
+| `keywords` | Document metadata: a list, or text separated by commas |
+| `lang` | Document language, unless `--lang` is given |
 
-Use **one-line scalar values** for ordinary fields. The simple metadata reader does not accept lists or multiline values; write `keywords: "PHP, web development, backend"`. Nested `diagrams:` configuration is handled separately and requires PyYAML.
+Use text on one line, or a list for several authors or keywords: `keywords: [PHP, web development, backend]`. Nested `diagrams:` configuration is handled separately and requires PyYAML.
 
 The front matter is removed from body content. Prefer the H1 for the title rather than depending on a `title` field. Shared metadata can live in `<unit-prefix>-metadata.yaml` (for example `u3-metadata.yaml` for `U3A1.md`), or `metadata.yaml`; `.yml` also works. Front matter overrides external values field by field.
 
@@ -204,7 +205,7 @@ The current implementation adds icons using **Galician case-sensitive substrings
 | `Reto` | 🏆 |
 | `Exemplo` | ▶️ |
 
-These are literal implementation patterns, not English words to substitute into the documentation. Avoid adding duplicate icons. `Retorno` unintentionally matches `Reto`; Galician authors can reword that heading as `Valor de retorno`.
+These are literal implementation patterns, not English words to substitute into the documentation. They match whole words, also in the plural. Avoid adding duplicate icons.
 
 ## 12. Callouts
 
@@ -222,16 +223,16 @@ Never store passwords in plain text.
 
 Leave a blank line after the opening. The preprocessor may insert it, but strict validation still expects correct source structure. Callouts may contain lists, tables, and code blocks.
 
-| Type | Aliases | Current PDF label | DOCX alias styling |
-|---|---|---|---|
-| `note` | `nota` | `Nota` | `nota` is not recognized |
-| `tip` | `consello` | `Consello` | Recognized |
-| `warning` | `atención`, `atencion` | `Atención` | `atencion` supported; accented `atención` not recognized |
-| `danger` | `perigo` | `Crítico` | Recognized |
-| `info` | — | `Info` | — |
-| `task` | `tarefa`, `task-box`, `taskbox` | `Tarefa` | Task aliases supported |
+| Type | Aliases | Current PDF label |
+|---|---|---|
+| `note` | `nota` | `Nota` |
+| `tip` | `consello` | `Consello` |
+| `warning` | `atención`, `atencion` | `Atención` |
+| `danger` | `perigo` | `Crítico` |
+| `info` | — | `Info` |
+| `task` | `tarefa`, `task-box`, `taskbox` | `Tarefa` |
 
-An unrecognized DOCX alias may become ordinary text. Generated labels currently remain Galician even for an English source; do not promise complete interface localization.
+Aliases work in the three formats. Generated labels currently remain Galician even for an English source; do not promise complete interface localization.
 
 ### 12.2 Interactive tasks
 
@@ -287,7 +288,7 @@ A `: Caption` after a code block appears literally; `@lst:` does not resolve. In
 
 ### 13.4 Emoji inside code
 
-PDF preprocessing replaces supported emoji with text equivalents, such as ✅ → `[OK]`. Avoid emoji inside code unless the example requires them. Exact replacement strings are implementation-defined.
+In PDF, supported emoji inside code become text equivalents, such as ✅ → `[OK]`. Avoid emoji inside code unless the example requires them. Exact replacement strings are implementation-defined.
 
 ### 13.5 Terminal blocks
 
@@ -327,7 +328,7 @@ Blocks of up to **12 source lines**, including blank lines, are kept whole and m
 code-keep-lines: 12  # inclusive maximum; 0 disables protection
 ```
 
-This works with text/terminal blocks, compact mode, automatic thresholds, line highlighting, lists, callouts, and print/night palettes. The threshold does not count extra visual lines created by wrapping, so avoid values that could make a block taller than a page. Lower it if moved blocks leave excessive white space.
+This works with text/terminal blocks, compact mode, automatic thresholds, line highlighting, lists, callouts, and print/night palettes. The threshold counts source lines. A page holds 48 lines of code, or 57 in compact mode; blocks that take more, once long lines are wrapped, always split. Lower the threshold if moved blocks leave excessive white space.
 
 Longer blocks can split with open continuation boxes. `lines before break=3` controls the fragment before the break; it does not guarantee three final-fragment lines. Do not add ad hoc `\Needspace` near long tables. HTML/DOCX are unaffected by the PDF protection; HTML print CSS has its own `pre` break rules.
 
@@ -458,8 +459,8 @@ Place the caption after the table, separated by a blank line; reference it with 
 - Avoid long unbroken URLs or fully qualified names inside cells. Abbreviate and explain the full form in prose.
 - Prefer concise cells rather than several paragraphs per cell.
 - Numeric PDF columns with decimals can align by decimal separator. Use plain numbers (`3.5`, not `3.5 s` or inline code). `|:-:|` centers the aligned numeric group.
-- PDF tables up to six rows stay whole. Longer tables can split with repeated subdued headings and protection for the first four/penultimate rows. Prefer several focused tables to one enormous table.
-- Use `<br>` for a deliberate line break in a cell (PDF/HTML; the custom DOCX behavior is not implemented).
+- PDF tables up to six rows stay whole, unless paragraphs in their cells make them taller than about three quarters of a page. Longer tables can split with repeated subdued headings and protection for the first four/penultimate rows. A single row never splits: divide a cell that would not fit on a page. Prefer several focused tables to one enormous table.
+- Use `<br>` for a deliberate line break in a cell. It works in the three formats.
 
 ```markdown
 | Option | Values |
@@ -483,13 +484,11 @@ Do not add legacy manual `*Figura 3. ...*` captions. Paths are relative to the s
 
 ### 16.2 Large images
 
-**Raster images wider than roughly 800 px or vector PDFs without explicit width can make LuaLaTeX hang in the current pipeline.** Provide a width:
+An image without a width keeps its natural size, reduced if necessary to fit the line and the page. Provide a width when that size is not the right one:
 
 ```markdown
-![Deployment diagram](img/deployment.png){width=100%}
+![Deployment diagram](img/deployment.png){width=70%}
 ```
-
-Images are constrained to text width. Resize a copy when necessary rather than destroying the original source image.
 
 ### 16.3 Placement
 
@@ -501,7 +500,7 @@ PDF figures stay at their source location rather than floating. Place a figure a
 
 Use `@fig:id`, `@tbl:id`, or `@tab:id`. Capitalized forms such as `@Fig:id` capitalize the generated label. Current labels remain Galician.
 
-These resolve in PDF and HTML, with clickable links in HTML. DOCX retains the literal reference; if DOCX is the main target, name the figure descriptively in prose. An unresolved HTML reference warns and fails strict conversion.
+These resolve as links in the three formats. A reference without a target stays as written and is reported; in HTML it also fails strict conversion.
 
 ### 17.2 Section links
 
@@ -640,9 +639,11 @@ See [IMS.md](IMS.md) for the manifest, rewritten links, duplicate resource names
 
 ## 20. Automatic validation and strict mode
 
-Before conversion, md2pdf reports leading BOMs, malformed/unclosed front matter, missing/unclosed code fences, callout opening/closing errors, missing blank lines after callout openings, and multiple H1 headings.
+Before conversion, md2pdf reports malformed/unclosed front matter, missing/unclosed code fences, callout opening/closing errors, missing blank lines after callout openings, headings glued to the paragraph above, and multiple H1 headings.
 
-Diagram failures also warn. HTML adds checks for duplicate IDs, broken internal links, unresolved figure/table references, invalid `aria-labelledby` targets, and informative images without alternative text. IMS checks missing resources and excluded Markdown destinations.
+Text that HTML takes for a tag disappears from every output: `List<String>` loses `<String>`, and `<?php` everything up to the next `>`. md2pdf reports it; write such text in backticks.
+
+Diagram failures also warn. PDF reports the pages where content falls off the paper. HTML adds checks for duplicate IDs, broken internal links, unresolved figure/table references, invalid `aria-labelledby` targets, and informative images without alternative text. IMS checks missing resources and excluded Markdown destinations.
 
 Normal mode continues after these warnings where possible, retaining failed diagrams as source code. `--strict` makes these structural/rendering/target errors fail conversion with a nonzero status. Small diagram text and reduced-validation warnings remain nonfatal.
 
@@ -684,16 +685,16 @@ Inspect the actual source context and logs rather than changing unrelated format
 
 ### Syntax
 
-- [ ] Ordinary metadata fields are single-line values; `activity` is supplied when required by the course.
+- [ ] `activity` is supplied when required by the course.
 - [ ] There is one H1; source numbering/TOC conventions match the repository.
-- [ ] No meaningful heading number or accidental `Reto` substring triggers unwanted preprocessing.
+- [ ] No heading starts with a meaningful number, which preprocessing would remove.
 - [ ] Body content does not rely on removed `---` separators or manual TOCs.
 - [ ] Blank lines surround block elements.
 - [ ] Every fence has a language; `hl` marks discussed lines; compact mode is used selectively.
 - [ ] Callouts use English type names and blank lines after openings.
 - [ ] Informative figures have descriptions; decorative images use `.decorative`.
-- [ ] Large images/vector PDFs have explicit width.
 - [ ] References use supported figure/table syntax or ordinary section links, without `@sec:`, `@eq:`, or `@lst:`.
+- [ ] Generics, tags, and `<?php` in prose are inside backticks.
 - [ ] Inline code is literal Markdown without manual LaTeX escaping.
 - [ ] Link fragments match declared target IDs rather than obsolete numbered TOC anchors.
 - [ ] External links include a scheme; inter-activity links use relative Markdown paths.

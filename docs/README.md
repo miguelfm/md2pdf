@@ -31,7 +31,7 @@ See the [project introduction](../README.md) for use cases and a short example. 
 
 ### Dependencies
 
-Install Python and Pandoc for all three output engines. Pandoc 3.8 or later is recommended; md2pdf selects older compatibility flags when needed (`--highlight-style` before 3.8 and `--mathml` before 3.11).
+Install Python and Pandoc for all three output engines. Pandoc 3.8 or later is recommended; md2pdf selects older compatibility flags when needed (`--highlight-style` before 3.8 and `--mathml` before 3.11). The three outputs have been checked with releases as old as 3.1.3.
 
 ```sh
 # Arch Linux
@@ -74,7 +74,7 @@ npm install -g @mermaid-js/mermaid-cli
 python -m pip install PyMuPDF Pillow PyYAML 'vl-convert-python>=1.7,<2'
 ```
 
-Use a virtual environment when Python is system-managed. PyYAML is needed for nested `diagrams:` settings. PyMuPDF and Pillow improve output validation; pypdf provides a PDF structural fallback. The installer checks dependencies and does not install them.
+Use a virtual environment when Python is system-managed. PyYAML is needed for nested `diagrams:` settings. PyMuPDF and Pillow improve output validation; pypdf provides a PDF structural fallback. The installer reports missing programs, Python libraries, and LaTeX packages, but does not install them.
 
 ### Install md2pdf
 
@@ -88,7 +88,7 @@ On Linux, the launcher is installed at `~/.local/bin/md2pdf`; the package, templ
 
 The launcher uses the Python interpreter selected during installation. Do not delete or move its virtual environment. If you move it or select a different Python, reinstall md2pdf.
 
-Installed resources are read from the installed copy, not from your checkout. After changing source code or assets, rerun the installer.
+Installed resources are read from the installed copy, not from your checkout. After changing source code or assets, rerun the installer. The new files are copied aside before replacing the old ones, so a failed update leaves the previous version working.
 
 If necessary, add the Linux launcher directory to `PATH`:
 
@@ -107,6 +107,8 @@ Reopen your terminal after persistent PATH changes. See the Windows guide for us
 ```sh
 python install-md2pdf.py --remove
 ```
+
+This also removes the diagram cache. Files that do not belong to md2pdf stay in the data directory.
 
 ### Run from a checkout
 
@@ -131,7 +133,7 @@ md2pdf notes.md --lang en -o output.pdf
 # Several files, each producing its own output
 md2pdf *.md --lang en
 
-# All Markdown files collected from a directory
+# All the Markdown files (.md, .markdown) in a directory
 md2pdf course/ --lang en
 
 # Omit the table of contents or section numbering
@@ -150,15 +152,18 @@ md2pdf notes.md --lang en --toc-depth=2 --highlight=tango
 # Disable decimal alignment in PDF tables
 md2pdf notes.md --lang en --no-decimal-align
 
+# Convert a whole directory, four documents at a time
+md2pdf course/ --lang en -j 4
+
 # Rebuild while editing
 md2pdf notes.md --lang en --watch
 ```
 
-**The default document language is `gl` (Galician).** Pass `--lang en` for English language metadata and typesetting. This does not translate source content, CLI messages, or all generated labels. Galician callout labels and keyword-based heading icons remain part of the current implementation.
+**The default document language is `gl` (Galician).** Pass `--lang en`, or set `lang: en` in the metadata, for English language metadata and typesetting. This does not translate source content, CLI messages, or all generated labels. Galician callout labels and keyword-based heading icons remain part of the current implementation.
 
 ### Watch mode
 
-`--watch` keeps running and recompiles when input Markdown or associated metadata changes. It uses standard-library polling once per second. With several inputs, any detected change rebuilds all of them. Press `Ctrl+C` to stop.
+`--watch` keeps running and recompiles when input Markdown or associated metadata changes. It uses standard-library polling once per second. With several inputs, only the documents that changed are rebuilt. Press `Ctrl+C` to stop.
 
 A viewer that reloads updated PDFs, such as SumatraPDF on Windows or Zathura/Evince on Linux, can be used alongside the editor. Watch mode is not implemented for IMS packaging.
 
@@ -166,8 +171,9 @@ A viewer that reloads updated PDFs, such as SumatraPDF on Windows or Zathura/Evi
 
 | Option | Purpose | Default / scope |
 |---|---|---|
-| `-o`, `--output` | Output filename; requires one input | Input basename with `.pdf`, `.docx`, or `.html` |
-| `-e`, `--engine` | `lualatex`, `docx`, or `html` | `lualatex` |
+| `-o`, `--output` | Output filename; requires one input. Without `-e`, its extension selects the format | Input basename with `.pdf`, `.docx`, or `.html` |
+| `-e`, `--engine` | `lualatex`, `docx`, or `html`; an `-o` extension of another format is an error | `lualatex` |
+| `-j`, `--jobs N` | Convert N documents at once; each PDF takes one CPU core and about 500 MB of memory | `1` |
 | `--no-toc` | Omit the table of contents | TOC enabled |
 | `--no-number` | Disable section numbering | Numbering enabled |
 | `--titlepage` | Generate a separate title page | PDF only; off |
@@ -176,16 +182,17 @@ A viewer that reloads updated PDFs, such as SumatraPDF on Windows or Zathura/Evi
 | `--night` | Warm sepia reading palette | PDF/HTML; off |
 | `--serif` | Use Source Serif 4 for body text | Default body is sans-serif |
 | `--inline-pill` | Add a subtle background to inline code | Experimental; off |
-| `--watch` | Rebuild when Markdown/metadata changes | Off |
+| `--watch` | Rebuild the documents whose Markdown or metadata changes | Off |
+| `--timeout S` | Seconds allowed for each document; `0` removes the limit | `600` |
 | `--plain` | Omit TOC, styled title, activity label, and numbering | Off |
-| `--debug` | Keep temporary files and print the Pandoc command | Off |
-| `--strict` | Fail on structural Markdown and diagram errors; also validate HTML/IMS targets | Off |
+| `--debug` | Save intermediate files in `md2pdf_debug/`, next to the document, and print the Pandoc command | Off |
+| `--strict` | Fail on structural Markdown and diagram errors, and on content that falls off a PDF page; also validate HTML/IMS targets | Off |
 | `--no-callouts` | Disable callout filtering | Callouts enabled |
 | `--no-decimal-align` | Disable decimal alignment in numeric table columns | PDF alignment enabled |
 | `--no-terminal-blocks` | Disable distinct terminal-block styling | Styling enabled |
 | `--no-metadata` | Ignore metadata files and front matter | Metadata enabled |
 | `--toc-depth` | Table-of-contents depth | `3` |
-| `--lang` | Document language | `gl` |
+| `--lang` | Document language | `lang` in the metadata, otherwise `gl` |
 | `--paper` | Paper size | `a4` |
 | `--highlight` | Syntax theme | `drake-jb.theme` when found, otherwise `pygments` |
 | `--template` | Custom LuaLaTeX/HTML template | Automatic lookup; not applicable to DOCX |
@@ -193,6 +200,8 @@ A viewer that reloads updated PDFs, such as SumatraPDF on Windows or Zathura/Evi
 | `--ims-title TITLE` | IMS organization title | ZIP filename without extension |
 
 Use `md2pdf --help` for the installed CLI's available options. For IMS, set the output through `--ims`, rather than `-o`.
+
+The exit status is `0` when every document is converted, `1` when any fails, and `2` when the options cannot be combined.
 
 ## Metadata
 
@@ -227,18 +236,20 @@ activity: "A01: Control structures"
 | `school` | Lower title-page block |
 | `author` | Document metadata; title-page fallback when `school` is absent |
 | `course` | Academic year / course text on the title page |
-| `keywords` | Comma-separated metadata string |
+| `keywords` | List, or text separated by commas |
+| `lang` | Document language, unless `--lang` is given |
 | `body-font` | `serif` selects serif body text |
 | `decimal-align` | `false` disables PDF decimal alignment |
 | `terminal-blocks` | `false` disables distinct terminal backgrounds |
 | `inline-pill` | `true` enables the optional inline-code background |
+| `code-compact` | `false` disables compact code, including blocks marked `.compact` |
 | `code-compact-threshold` | Source-line count at which code becomes compact; `0` disables automatic compaction |
 | `code-keep-lines` | Maximum source lines for keeping an entire PDF code block together; default `12`, `0` disables |
-| `keep-with-next` | `false` disables the reservation keeping an introductory paragraph with its following block |
+| `keep-with-next` | `false` disables the reservation keeping an introductory paragraph with the code, list, or figure that follows it |
 | `toc-auto-width` | `false` keeps the PDF table of contents at its fixed reference width instead of fitting it automatically |
 | `diagrams` | Nested defaults for individual diagram renderers; requires PyYAML |
 
-Use single-line scalar values for ordinary fields; lists and multiline values are not supported by the simple metadata reader. The nested `diagrams:` section is handled separately. Omit metadata entirely if not needed, or pass `--no-metadata` to disable loading it.
+Ordinary fields accept text on one line; lists, as `[a, b]` or one `- item` per line, which are joined with commas; and `>` or `|` blocks, which become a single line. The nested `diagrams:` section is handled separately. Omit metadata entirely if not needed, or pass `--no-metadata` to disable loading it.
 
 Inspect PDF metadata with:
 
@@ -252,20 +263,20 @@ Before Pandoc conversion, md2pdf:
 
 - Removes manual TOC sections recognized by the preprocessor, plus Typora `[TOC]` markers, so Pandoc can generate the output TOC.
 - Removes `---` body separators, including within callouts, while handling front matter separately.
-- Strips manual heading numbering, such as `## 1. Heading` becoming `## Heading`.
+- Turns underlined headings (`===`, `---`) into `#` headings, and strips manual numbering, such as `## 1. Heading` becoming `## Heading`.
 - Converts GitHub/Obsidian callouts into Pandoc fenced divs and ensures the required blank line after their opening.
 - Extracts YAML front matter instead of rendering it as body text.
 - Adds icons to headings containing configured Galician keywords.
-- Converts supported emoji to FontAwesome5 icons for LuaLaTeX, and to plain-text equivalents inside code when preparing PDF output.
-- Detects missing code languages; these become warnings and cause strict-mode failure rather than automatic syntax inference.
+- Moves the `#` title to the beginning when something precedes it, such as a comment.
+- Marks code fences without a language as `text`. Each one is reported, and fails strict conversion; the language is never guessed.
 
-Fenced examples are protected from ordinary prose transformations. PDF emoji replacement in code is a deliberate format-specific exception.
+Code and comments are set aside during these steps and return unchanged. In PDF, supported emoji then become FontAwesome5 icons or, inside code, plain-text equivalents.
 
 Use one `#` title per document, sections beginning at `##`, and blank lines around block elements. A heading beginning with a number followed by a space can lose that number: prefer `## Results for 2024` over `## 2024 results`.
 
 ### Automatic heading icons
 
-The current case-sensitive substring patterns are Galician and do not change with `--lang`:
+The current patterns are Galician whole words, also in the plural. They are case-sensitive and do not change with `--lang`:
 
 | Pattern | Icon | Intended use |
 |---|---|---|
@@ -274,7 +285,7 @@ The current case-sensitive substring patterns are Galician and do not change wit
 | `Reto` | 🏆 | Challenge |
 | `Exemplo` | ▶️ | Example |
 
-An existing emoji is not duplicated. LaTeX icons are scaled to 90%. Substring matching also means `Retorno` matches `Reto`; reword a heading if that icon is unintended. Edit `HEADING_ADMONITIONS` in `md2pdf/config.py` to customize these patterns.
+An existing emoji is not duplicated. LaTeX icons are scaled to 90%. Edit `HEADING_ADMONITIONS` in `md2pdf/config.py` to customize these patterns.
 
 ## Callouts and interactive tasks
 
@@ -304,7 +315,7 @@ GitHub/Obsidian syntax also works:
 | `info` | — | Cyan | Additional technical context |
 | `task` | `tarefa`, `task-box`, `taskbox` | Indigo | Editable answer area |
 
-Not every Galician alias is styled in DOCX: `nota` and accented `atención` are not recognized there, while `atencion` is supported. Generated labels such as `Nota`, `Atención`, and `Tarefa` currently remain Galician.
+Every name works in the three formats, regardless of case. Generated labels such as `Nota`, `Atención`, and `Tarefa` currently remain Galician.
 
 A blockquote starting with ⚠️, 💡, 📘, 📝, ⛔, or 🎯 can also become a corresponding callout. Use ordinary quotes without these leading emoji when you intend a quotation.
 
@@ -341,7 +352,7 @@ $result = $stmt->fetch();
 ```
 ````
 
-`hl` accepts individual lines and ranges, counting from the first line inside the block, including blank lines. LuaLaTeX uses `hl-lines.lua` and fvextra's native `highlightlines`; HTML retains the attribute as `data-hl` and marks lines in the browser. DOCX does not implement this feature. Highlight only the lines discussed in the explanation, and identify them in prose too.
+`hl` accepts individual lines and ranges, counting from the first line inside the block, including blank lines. LuaLaTeX uses `hl-lines.lua` and fvextra's native `highlightlines`; HTML retains the attribute as `data-hl` and marks lines in the browser. DOCX ignores it. Highlight only the lines discussed in the explanation, and identify them in prose too.
 
 Customize the PDF highlight background in the preamble:
 
@@ -350,7 +361,7 @@ Customize the PDF highlight background in the preamble:
 \fvset{highlightcolor=hl-line-bg}
 ```
 
-The bundled `javadoc.xml` adjusts Pandoc's Javadoc syntax so accented comment text receives consistent comment styling. It is loaded with `--syntax-definition` in PDF and HTML.
+The bundled `javadoc.xml` adjusts Pandoc's Javadoc syntax so accented comment text receives consistent comment styling. It is loaded with `--syntax-definition` in the three formats.
 
 ### Terminal blocks
 
@@ -405,13 +416,17 @@ In PDF, blocks of up to 12 source lines, including blank lines, are kept togethe
 
 Longer listings can split across pages. Their boxes open at the break: the first fragment has no bottom border and the continuation has no top border; the final fragment closes normally. `lines before break=3` controls the initial fragment, but does not guarantee three lines in the final fragment.
 
-The threshold counts source lines, rather than wrapped visual lines. Avoid a threshold that could create a box taller than the page. Moving a short block may leave blank space; lower the threshold if needed. Do not add ad hoc `\Needspace` commands around code near long tables.
+The threshold counts source lines, rather than wrapped visual lines. A page holds 48 lines of code, or 57 in compact mode; a block that takes more, once its long lines are wrapped, can always split, whatever the threshold. Moving a short block may leave blank space; lower the threshold if needed. Do not add ad hoc `\Needspace` commands around code near long tables.
+
+Inside a callout or a quotation, a listing longer than a page has no box of its own, only the background: LaTeX cannot split a box that is inside another.
+
+Long lines wrap at spaces. If a block contains a URL, token, or hash that does not fit on one line, its long lines can wrap at any character.
 
 ### Inline code and marked text
 
 By default, inline code is monospaced, with a theme-colored foreground and no background. `--inline-pill`, `inline-pill: true`, or `\mdpdfinlinepilltrue` enables the experimental pill background: subtle gray `#F0F2F5` by day, cream `#EDE8DC` at night, and transparent in print. Rounded corners and horizontal padding are 1.5 pt, with no vertical padding to disturb paragraph leading.
 
-Short inline code is protected from splitting: at most 8 characters, or at most 15 without separators, with a separate 20-character rule outside tables. Outside tables, code without spaces or separators other than underscores and parentheses, such as `session_get_cookie_params()`, is also kept whole up to 40 characters. A Javadoc or PHPDoc inline tag, such as `{@link String#substring(int)}`, is one unit: it is kept whole up to 40 characters outside tables and up to 25 inside them, so `{@link` never ends a line on its own. An underscore does not by itself split a protected identifier. Longer paths and expressions can break at separators without visible hyphens.
+Short inline code is protected from splitting: at most 8 characters, or at most 15 without separators, with a separate 20-character rule outside tables. Outside tables, code without spaces or separators other than underscores and parentheses, such as `session_get_cookie_params()`, is also kept whole up to 40 characters. A Javadoc or PHPDoc inline tag, such as `{@link String#substring(int)}`, is one unit: it is kept whole up to 40 characters outside tables and up to 25 inside them, so `{@link` never ends a line on its own. An underscore does not by itself split a protected identifier. Longer paths and expressions can break at separators without visible hyphens. More than 40 characters without any separator are data rather than a name, such as a token or a SHA-256, and can break anywhere; a PHP class name of that length breaks only after its backslashes.
 
 In tables, if protected code does not fit the assigned cell, it can break at spaces, operators, and separators, then underscores as a secondary option. Automatic widths use the same segmentation; manual widths are respected. A warning indicates code that still cannot fit. There are no arbitrary breaks inserted into identifiers to hide a width problem.
 
@@ -463,7 +478,7 @@ digraph {
 
 The shared pipeline requests vector PDF for LuaLaTeX, PNG for DOCX, and SVG for HTML. Mermaid CLI 12 removed `--pdfFit`; md2pdf queries `mmdc --help` and uses the flag only when supported.
 
-Rendering uses subprocesses with timeouts and validated caches. Missing tools or failed diagrams leave source code and warnings in normal mode, and fail conversion with `--strict`. Renderer attributes do not provide a sandbox; use trusted sources.
+Rendering uses subprocesses with timeouts and validated caches. Diagrams are drawn in parallel, also inside lists. Missing tools or failed diagrams leave source code and warnings in normal mode, and fail conversion with `--strict`. Renderer attributes do not provide a sandbox; use trusted sources.
 
 See [DIAGRAMS.md](DIAGRAMS.md) for options, per-document YAML defaults, paths, caching, validation levels, sizing, and architecture; [VEGA-LITE.md](VEGA-LITE.md) for chart dependencies and data restrictions; and [vega-lite-examples.md](vega-lite-examples.md) for runnable charts.
 
@@ -481,7 +496,7 @@ $$
 
 PDF uses STIX Two Math through `unicode-math`. HTML uses MathML: `--math-method=mathml` with Pandoc 3.11 or later, and `--mathml` with earlier versions.
 
-md2pdf resolves figure and table references in LuaLaTeX (`figure-captions.lua`) and HTML (`html.lua`) without `pandoc-crossref`:
+`figure-captions.lua` numbers figures and tables and resolves their references in the three formats, without `pandoc-crossref`:
 
 ```markdown
 ![System diagram](img/diagram.png){#fig:system width=80%}
@@ -498,9 +513,9 @@ The process is shown in @fig:system.
 See @tbl:engines.
 ```
 
-Use `@fig:`, `@tbl:`, or `@tab:`. Initial-capital forms (`@Fig:`, `@Tbl:`) capitalize the generated label. Current generated labels are Galician. In HTML the references are clickable internal links.
+Use `@fig:`, `@tbl:`, or `@tab:`. Initial-capital forms (`@Fig:`, `@Tbl:`) capitalize the generated label. Current generated labels are Galician. The references are internal links. One without a target stays as written and is reported.
 
-`@sec:`, `@eq:`, and `@lst:` are not resolved. DOCX does not resolve this custom figure/table reference system either. For sections, use explicit IDs and normal Markdown links:
+`@sec:`, `@eq:`, and `@lst:` are not resolved. For sections, use explicit IDs and normal Markdown links:
 
 ```markdown
 ## Explicit conversion {#explicit-conversion}
@@ -520,7 +535,7 @@ Preprocessing removes heading numbering but does not rewrite link fragments. An 
 - Effective cell length is capped at 60 characters so a long listing does not consume all width.
 - Header text, short monospaced code, and long words contribute minimum widths. Glyph-width tables use the selected body font, bold Source Sans headings, and Source Code Pro.
 - Space is taken from the column whose shrinkage adds the least table height, using a 2 pt lookahead margin. Ties prefer the column with more spare width.
-- Minimums are not imposed above 60% of a line. When all minimums cannot fit, the smallest are satisfied first and the remaining columns share the rest.
+- Minimums are not imposed above 60% of a line. When all minimums cannot fit, the smallest are satisfied first and the remaining columns share the rest. If that makes the table more than 25% taller than necessary, widths move toward the amount of text in each column, even if that hyphenates some headings.
 - Unbreakable prose may overrun a cell slightly; the estimator allows 8 pt before forcing adjustment. Long code uses its available break points.
 
 ### Manual widths
@@ -536,9 +551,9 @@ Pandoc calculates relative widths only when a table line exceeds 72 characters. 
 
 ### Long tables and page breaks
 
-PDF tables of up to six rows use an unbreakable `tabular` with reserved space. Longer tables remain `longtable`, repeating column headings on continuation pages in a subdued, normal-weight italic style (`heading-section!65`). No extra continuation/footer rows are inserted.
+PDF tables of up to six rows use an unbreakable `tabular` with reserved space, unless they are estimated to take more than about three quarters of a page, as a rubric with a paragraph in each cell does. Those, longer tables, and captioned tables remain `longtable`, repeating column headings on continuation pages in a subdued, normal-weight italic style (`heading-section!65`). No extra continuation/footer rows are inserted.
 
-The first four body rows and the penultimate row are protected with `\\*`, reducing very short initial fragments and a lone final row. Zebra-striping state is reset at the start of each long table. Minor color-pattern shifts can still occur on continuation pages of very long tables.
+The first four body rows and the penultimate row are protected with `\\*`, reducing very short initial fragments and a lone final row. Fewer are protected when they would not fit on one page. A row never splits: one taller than the page is reported. Zebra-striping state is reset at the start of each long table. Minor color-pattern shifts can still occur on continuation pages of very long tables.
 
 ### Table styling
 
@@ -560,7 +575,7 @@ Disable PDF decimal alignment with `--no-decimal-align` or `decimal-align: false
 
 ### Line breaks and vertical alignment
 
-Use `<br>` within cells for a deliberate line break. `br.lua` converts it to LaTeX `\newline{}` only inside tables; HTML handles it natively, while DOCX does not implement this custom behavior.
+Use `<br>` for a deliberate line break, in cells or in running text. It works in the three formats. Lines in a cell follow the alignment of their column.
 
 Pandoc's `p{}` columns are top-aligned. Inline-code boxes are anchored with `\leavevmode` so they align with other cell content. Do not redefine `p{}` recursively using `\newcolumntype`: that can cause infinite recursion with LuaLaTeX/fontspec/polyglossia.
 
@@ -574,13 +589,7 @@ Images are limited to text width. In PDF, figures are placed at their source pos
 
 Informative images need descriptive text. Purely decorative images can use `![](logo.png){.decorative}`. In HTML and IMS, local images are embedded into the output.
 
-**Large raster images (roughly over 800 px wide) and vector PDFs without explicit dimensions can make LuaLaTeX hang in the current sizing pipeline.** Set a width, such as `{width=100%}`, or resize the source. If resizing, work on a copy when the original must be preserved:
-
-```sh
-magick large.png -resize 800x smaller.png
-```
-
-The problem involves the interaction of Pandoc's `\pandocbounded{}`, `adjustbox`, and fixed-position figures. Diagram preprocessing supplies explicit dimensions to avoid it.
+An image without explicit dimensions keeps its natural size, reduced if necessary to fit the line and the page. A figure taller than the page is reduced until its caption fits below it. Set a width, such as `{width=60%}`, when the natural size is not the right one.
 
 Screenshot borders are not implemented reliably; see [possible future work](#possible-future-work).
 
@@ -591,6 +600,8 @@ A local link with the `attach` class embeds the file in the PDF, with a papercli
 ```markdown
 [`DuplicateCost.java`](code/A8/DuplicateCost.java){.attach}
 ```
+
+Write a path with spaces between angle brackets: `[text](<my file.java>){.attach}`. LaTeX cannot attach files whose name contains `#`, `%`, or `~`.
 
 Each file is also listed once among the document's attachments, for viewers that only show those. The viewer shows only the file name. In HTML the link downloads the file; in DOCX it is an ordinary link. A missing file or a URL stops the conversion. The paperclip marks the attachment, so the link text can be just the file name; some viewers do not open attachments, and their readers see only that name. See [ATTACHMENTS.md](ATTACHMENTS.md).
 
@@ -606,9 +617,9 @@ The default output uses a project-owned KOMA-Script template and preamble: body 
 md2pdf notes.md -e docx --lang en
 ```
 
-DOCX is generated by Pandoc without LaTeX. Headings, paragraphs, lists, tables, footnotes, metadata, and a Pandoc TOC/section numbering are supported. Callouts become text with bold label prefixes through `callouts-docx.lua`.
+DOCX is generated by Pandoc without LaTeX. Headings, paragraphs, lists, tables, footnotes, metadata, highlighted code, numbered figures and tables with their references, and a Pandoc TOC/section numbering are supported. Callouts become paragraphs with a bold label and the `Callout` style, which `reference.docx` can define.
 
-Limits include no md2pdf syntax highlighting or `hl` line highlighting, no custom `@fig:`/`@tbl:` resolution, and no PDF title-page or print layout. Unsupported PDF-only options can be ignored with a warning.
+Limits include no `hl` line highlighting and no PDF title-page or print layout. Unsupported PDF-only options can be ignored with a warning.
 
 If `reference.docx` is found alongside the assets, it supplies Word styles. Create a base file and edit its styles in Word or LibreOffice:
 
@@ -638,7 +649,7 @@ Links between included Markdown files are rewritten to HTML. Other linked local 
 
 ### Print mode
 
-`--print` uses black links, white code backgrounds with gray borders, unfilled inline code, and no alternating PDF table-row shading. LuaLaTeX callouts retain borders but lose colored fills. HTML applies the print appearance on screen as well as its `@media print` rules.
+`--print` uses black links, white code backgrounds with gray borders, unfilled inline code and quotations, light gray highlighted lines, and no alternating table-row shading. LuaLaTeX callouts retain borders but lose colored fills. HTML applies the print appearance on screen as well as its `@media print` rules.
 
 ```sh
 md2pdf notes.md --lang en --print -o notes-print.pdf
@@ -654,6 +665,8 @@ md2pdf notes.md --lang en --print -o notes-print.pdf
 | Text | `#2C1A0E` |
 | Code background | `#EDE8DC` |
 | Inline-code text | `#7A4F2E` |
+| Quotation background | `#EFE7DC` |
+| Highlighted code lines | `#EAD7A1` |
 | Links, callout accents, TOC title | `#8B6347` |
 | Section / subsection / subsubsection | `#6B3A1F` / `#8B5230` / `#A86A42` |
 
@@ -669,15 +682,15 @@ md2pdf notes.md --lang en --night -o notes-warm.pdf
 
 The default body and headings use Source Sans 3 (with Source Sans Pro as a fallback). `--serif` or `body-font: serif` selects Source Serif 4 for body text. Code uses Source Code Pro. PDF tables use lining numerals; serif running text can use old-style numerals. HTML uses Source families where installed and web-safe fallbacks otherwise.
 
-Day-mode section colors are slate blue: `#1C2F4A`, `#2E4B72`, and `#4A6A96` from sections to subsubsections. Print mode uses black.
+Day-mode section colors are slate blue: `#1C2F4A`, `#2D5380`, and `#4A6A96` from sections to subsubsections. Print mode uses black.
 
 The PDF preamble enables microtype protrusion and approximately ±1% font expansion to improve optical margins and spacing. Paragraphs use `0.45em` separation without indentation. Code uses `0.45em` before and `0.7em` after; quotations use `0.45em` before and `0.6em` after.
 
 | Heading | Before | After | Approximate total with paragraph spacing |
 |---|---|---|---|
-| Section | `1.2em` | `0.4em` | `1.65em` / `0.85em` |
-| Subsection | `1.0em` | `0.3em` | `1.45em` / `0.75em` |
-| Subsubsection | `0.8em` | `0.3em` | `1.25em` / `0.75em` |
+| Section | `1.6em` | `0.6em` | `2.05em` / `1.05em` |
+| Subsection | `1.3em` | `0.4em` | `1.75em` / `0.85em` |
+| Subsubsection | `1.0em` | `0.3em` | `1.45em` / `0.75em` |
 
 Numbered procedural lists use bold theme-colored markers and `itemsep=0.5em`; nested lists and ordinary bullets use the more compact `0.25em`. HTML mirrors these distinctions with `::marker` and relative spacing. This separates multline instructions while keeping short feature lists compact.
 
@@ -687,11 +700,11 @@ The PDF defaults discourage isolated lines with `\widowpenalty=3000`, `\clubpena
 
 Section, subsection, and subsubsection headings reserve 8, 7, and 6 baseline lines. Consecutive headings share protection: `\if@nobreak` avoids forcing a break between a heading and its immediate subheading.
 
-`small-table.lua` reserves a heading and its following table together. For up to six rows, the estimate is rows plus five baseline lines, plus wrapping allowances of 0.9 lines per extra visual row line. Consecutive headings add three lines per earlier heading. For longer tables, it reserves the column header and the first protected body fragment, estimating each row at 1.4 lines plus 0.9 per extra wrapped line.
+`small-table.lua` reserves a heading and its following table together. For an unbreakable table, the estimate is rows plus five baseline lines, plus wrapping allowances of 0.9 lines per extra visual row line. Consecutive headings add three lines per earlier heading. For longer tables, it reserves the column header and the first protected body fragment, estimating each row at 1.4 lines plus 0.9 per extra wrapped line.
 
 Cell wrapping estimates use about 5 pt per prose character and 7.1 pt per code character; long words can wrap, and LaTeX commands such as `\color` do not count as visible text. These are estimates: an overestimate can move content earlier than necessary.
 
-A paragraph ending in a colon before code, a list, or a table is kept with the material it introduces. `keep-with-next.lua` estimates prose at about 85 characters per line and code at 66, reserving a whole short block or the first four lines of a longer one. Source lines still determine `code-keep-lines`. A list reserves its first item, up to four lines; tables use their own estimator.
+A paragraph ending in a colon before code, a list, or a table is kept with the material it introduces. `keep-with-next.lua` estimates prose at about 85 characters per line and code at 66, reserving a whole short block or the first four lines of a longer one. Source lines still determine `code-keep-lines`. A list reserves its first item, up to four lines; tables use their own estimator. Before a figure, the page break is forbidden instead, because TeX knows its height, and at least two lines of the paragraph go with it. An image as tall as the page shrinks to leave room for them and for its caption.
 
 Reservations can move above preceding section headings, but never above the level-one document title: Pandoc must see it as the first block to extract the title. `keep-with-next: false` disables introductory-paragraph protection.
 
@@ -717,7 +730,7 @@ Set `toc-auto-width: false` in front matter or external metadata to retain the f
 
 Without `--titlepage`, the document title is centered before the TOC. If `activity` is present, an opening label appears before the first `##`, with decorative rules sized to the text. Long labels wrap; nonbreaking spaces in the metadata are preserved as LaTeX `~`.
 
-The label uses `heading-section` and reserves 14 baselines: approximately six for itself and eight for the following section. If no section follows, it reserves six. The `% md2pdf:activity-label` marker lets pagination filters place combined reservations before the label.
+The label uses `heading-section` and reserves 14 baselines: approximately six for itself and eight for the following section. In a document without sections, the label opens the text and reserves six. The `% md2pdf:activity-label` marker lets pagination filters place combined reservations before the label.
 
 With `--titlepage`, the separate PDF cover uses `module` as a tracked small-caps context line, `subject` as the main title, `activity` as the subtitle, and `school`/`course` in the lower-right block. `author` is the fallback when school is absent. The activity label also opens the content. About 28% of the page height is left above the cover text.
 
@@ -729,13 +742,15 @@ The default document language is Galician; use `--lang` for another language. Th
 
 ## Validation
 
-Before conversion, md2pdf reports a leading BOM, unclosed or misplaced YAML, missing or unclosed code fences, malformed/unclosed callouts, missing blank lines after callout openings, and multiple level-one headings.
+Before conversion, md2pdf reports unclosed or misplaced YAML, missing or unclosed code fences, malformed/unclosed callouts, missing blank lines after callout openings, headings glued to the paragraph above, and multiple level-one headings.
 
 Normally these are warnings. With `--strict`, structural problems stop conversion before Pandoc and return a nonzero status. Diagram failures also stop strict conversion. Diagram small-text and reduced-validation warnings do not.
 
-HTML checks the final output for duplicate IDs, broken internal links, invalid `aria-labelledby` targets, unresolved figure/table references, and informative images without alternative text. Strict mode removes invalid generated HTML. IMS adds checks for excluded Markdown destinations and missing local resources.
+HTML checks the final output for duplicate IDs, broken internal links, invalid `aria-labelledby` targets, unresolved figure/table references, and informative images without alternative text. Strict mode does not write invalid HTML. IMS adds checks for excluded Markdown destinations and missing local resources.
 
-Pandoc's own `[WARNING]` messages are also shown after conversion, deduplicated and limited to ten. They do not automatically become strict-mode failures.
+PDF conversion reports the pages where text or an image falls off the paper: something that cannot split, such as a table row, a group of columns, or a formula, does not fit. With `--strict`, that PDF is not written. Pandoc 3.1.3 does not pass this report on; 3.1.11.1 and later versions do.
+
+Pandoc's own `[WARNING]` messages are also shown after conversion, deduplicated and limited to ten. They do not automatically become strict-mode failures. Among them are references without a target and text lost because HTML takes it for a tag, such as `List<String>` or `<?php` without backticks.
 
 ```sh
 md2pdf notes.md --lang en --strict
@@ -768,19 +783,26 @@ md2pdf/
 ├── md2pdf_runner.py           Checkout / installed Windows entry point
 ├── install-md2pdf.py          User-level Linux and Windows installer
 ├── md2pdf/                    Python package
-│   ├── __main__.py            CLI and watch mode
+│   ├── __main__.py            CLI
+│   ├── batch.py               Several documents at once and watch mode
 │   ├── config.py              Defaults, fonts, mappings, version compatibility
 │   ├── assets.py              Asset and dependency lookup
 │   ├── metadata.py            Metadata extraction
+│   ├── markdown.py            Reading of front matter, code fences, and headings
 │   ├── preprocess.py          Markdown preprocessing
 │   ├── lint.py                Structural checks
+│   ├── html_validation.py     HTML output checks
 │   ├── converter.py           Conversion orchestration
 │   ├── ims.py                 IMS packaging
-│   ├── diagrams/              Renderer protocol, adapters, processing, cache
+│   ├── process.py             External programs: timeouts and interruption
+│   ├── diagrams/              Renderers, processing, validation, cache
 │   ├── mermaid.py             Mermaid compatibility API
 │   └── engines/               LuaLaTeX, DOCX, and HTML engines
 ├── md2pdf.latex               Pandoc / KOMA-Script PDF template
 ├── md2pdf-preamble.tex        PDF styling and typography
+├── md2pdf-print.tex           Print palette, loaded after the preamble
+├── md2pdf-night.tex           Warm palette, loaded after the preamble
+├── toc-width.tex, .lua        Automatic width of the PDF table of contents
 ├── md2pdf.html                Pandoc HTML5 template
 ├── md2pdf.css                 Responsive HTML, night, and print styling
 ├── drake-jb.theme             Syntax highlighting theme
@@ -791,7 +813,7 @@ md2pdf/
 └── docs/                      User guides, examples, and verification notes
 ```
 
-Filters include `auto-table-widths.lua`, `small-table.lua`, `br.lua`, `callouts.lua`, `callouts-docx.lua`, `html.lua`, `hl-lines.lua`, `compact-code.lua`, `keep-code.lua`, `keep-with-next.lua`, `columns.lua`, `terminal-blocks.lua`, `term-pairs.lua`, and `figure-captions.lua`.
+Each engine module lists its Lua filters, in order and with their purpose, in `FILTERS`. The installer reads those lists, so a new filter only has to be added there.
 
 ## Design decisions
 
@@ -843,7 +865,7 @@ FontAwesome5 icons follow ordinary LaTeX colors, so print/night modes can recolo
 
 Supported PDF emoji include ⚠️ 💡 📘 ❌ ✅ ✓ 🔴 🐛 🖥️ 🌐 ▶️ ⏹ 📝 🔒 🔑 📂 📁 🚀 ⚙️ 🎯 💻 ✏️ 🏆 ⛔. In code, mappings use plain text such as `[OK]`, `[X]`, `[bug]`, `[Web]`, `[PC]`, `[nota]`, `[lock]`, `[key]`, `[dir]`, `[cfg]`, or `[obj]`. Mapping strings remain implementation-defined and are not translated by this documentation.
 
-To experiment with native color emoji, customize `EMOJI_MAP` and configure a suitable font in the preamble; this changes print/night behavior and is not the default:
+To experiment with native color emoji, customize `ICONS` in `emoji.lua` and configure a suitable font in the preamble; this changes print/night behavior and is not the default:
 
 ```latex
 \newfontfamily\emojifont{NotoColorEmoji}[Renderer=HarfBuzz]
@@ -855,13 +877,13 @@ To experiment with native color emoji, customize `EMOJI_MAP` and configure a sui
 
 An early nested Python → Pandoc → Lua → mmdc → Chromium pipeline could hang while Chromium inherited file descriptors and waited for input. Python subprocess control allows explicit `stdin=DEVNULL`, controlled environment, and timeouts. Mermaid's Puppeteer configuration uses `--no-sandbox` for environments where Chromium's sandbox is unavailable; documents must therefore be trusted.
 
-Preprocessing produces ordinary Markdown images with explicit sizes. Pandoc then receives standard image content, avoiding renderer subprocesses inside Lua filters and the separate LuaLaTeX issue with unsized vector images.
+Preprocessing produces ordinary Markdown images with explicit sizes. Pandoc then receives standard image content, avoiding renderer subprocesses inside Lua filters.
 
 ## Customization
 
 ### Assets and lookup
 
-Assets are looked up in the running package's parent directory (`INSTALL_DIR`: the installed data directory or checkout root), then the current working directory. Template lookup additionally searches Pandoc's template directories. Use `--template` for an explicit template path.
+Assets are read from the running package's parent directory (`INSTALL_DIR`: the installed data directory or checkout root). Templates are also searched in Pandoc's template directories. Use `--template` for an explicit template path.
 
 Edit installed assets deliberately, or edit the checkout and rerun the installer; a checkout edit alone does not update an installed launcher.
 
@@ -897,6 +919,7 @@ Important `auto-table-widths.lua` parameters include:
 | `WORD_MARGIN = 1.03` | Word-width safety margin |
 | `OVERFLOW_PT = 8` | Allowed small overflow for unbreakable words |
 | `LOOKAHEAD_PT = 2` | Margin while choosing a column to shrink |
+| `MAX_GROWTH = 1.25` | Height tolerated, relative to the lowest found, before favoring the columns with more text |
 
 The selected body family changes the measurement tables. Explicit per-table widths can instead be requested with different separator dash counts; see [manual widths](#manual-widths).
 
@@ -906,26 +929,22 @@ Edit `HEADING_ADMONITIONS` and `CALLOUT_BLOCKQUOTE_TYPES` in `md2pdf/config.py`.
 
 ### PDF metadata in the preamble
 
-For custom PDF language/producer metadata:
+The PDF already records the title, author, subject, keywords, and document language. To change its producer metadata:
 
 ```latex
 \AtBeginDocument{%
   \hypersetup{%
-    pdflang=en,
     pdfcreator={md2pdf + LuaLaTeX + Pandoc},
     pdfproducer={md2pdf},%
   }%
 }
 ```
 
-Prefer the existing `--lang` option for ordinary document-language selection.
-
 ## Possible future work
 
 These are ideas, **not implemented features or delivery commitments**:
 
 - Interactive task-list checkboxes with PDF form fields and persistent HTML controls.
-- Embedded starter files in PDFs and corresponding HTML downloads.
 - Collapsible hints/solutions, with format-appropriate fallbacks.
 - An optional wider notes margin for Cornell-style study materials.
 - More configurable semantic callout titles.
