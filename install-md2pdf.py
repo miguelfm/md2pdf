@@ -187,15 +187,16 @@ def _choose_python(data_dir: Path) -> str:
 
 def _make_linux_wrapper(bin_dir: Path, data_dir: Path, python: str) -> Path:
     """Crea o script executábel ~/.local/bin/md2pdf."""
-    code = (
-        'import sys\n'
+    # Todo nunha liña: outros scripts len nela o Python e a ruta de md2pdf
+    code = '; '.join((
+        'import sys',
         # Con -c, Python busca os módulos primeiro no cartafol actual: un
         # random.py que houbese ao lado do documento executábase.
-        'sys.path[:] = filter(None, sys.path)\n'
-        f'sys.path.insert(0, {str(data_dir)!r})\n'
-        'from md2pdf.__main__ import main\n'
-        'main()\n'
-    )
+        'sys.path[:] = filter(None, sys.path)',
+        f'sys.path.insert(0, {str(data_dir)!r})',
+        'from md2pdf.__main__ import main',
+        'main()',
+    ))
     launcher = bin_dir / 'md2pdf'
     launcher.write_text(
         '#!/bin/sh\n# md2pdf — xerado por install-md2pdf.py\nexec '

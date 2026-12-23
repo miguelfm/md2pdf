@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -141,6 +142,10 @@ class ReliabilityTests(unittest.TestCase):
             bin_dir = root / 'bin'
             bin_dir.mkdir()
             with redirect_stdout(io.StringIO()):
-                installer._make_linux_wrapper(bin_dir, root, sys.executable)
+                launcher = installer._make_linux_wrapper(bin_dir, root, sys.executable)
+            # Outros scripts len na liña de exec o Python e a ruta de md2pdf
+            command = shlex.split(launcher.read_text(encoding='utf-8').splitlines()[-1])
+            self.assertEqual(command[:3], ['exec', sys.executable, '-c'])
+            self.assertIn(f'sys.path.insert(0, {str(root)!r})', command[3])
             result = subprocess.run([str(bin_dir/'md2pdf'), 'two words'], capture_output=True, text=True, check=True)
             self.assertEqual(result.stdout.splitlines(), [sys.executable, 'two words'])
