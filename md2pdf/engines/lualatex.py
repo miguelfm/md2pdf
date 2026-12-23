@@ -66,6 +66,11 @@ def _lua_path(name: str) -> str:
     return script.resolve().as_posix().encode('utf-8').hex() if script else ''
 
 
+def output_directory(directory: Path) -> str:
+    """Opción de Pandoc para que LaTeX escriba en `directory`, que xa ten que existir."""
+    return f'--pdf-engine-opt=-output-directory={directory.as_posix()}'
+
+
 def _build_toc_width_header() -> str | None:
     """LaTeX que axusta o ancho do índice, coa ruta do seu guión de Lua."""
     header, script = _find_asset('toc-width.tex'), _lua_path('toc-width.lua')

@@ -38,7 +38,7 @@ from pathlib import Path
 try:
     from md2pdf.assets import asset_names
     from md2pdf.config import missing_fonts
-    from md2pdf.diagrams.cache import user_cache
+    from md2pdf.cache import user_cache
     from md2pdf.programs import (WINDOWS, dirs_outside, extend_path,
                                  install_commands, registry_path, same_dir)
 except ImportError as error:

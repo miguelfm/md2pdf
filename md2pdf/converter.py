@@ -18,6 +18,7 @@ import tempfile
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from . import aux_files
 from .assets import MissingAssetError, resolve_highlight
 from .config import OUTPUT_EXTENSIONS
 from .diagrams import DiagramStats, process_diagrams
@@ -25,7 +26,7 @@ from .diagrams.processor import MAX_WORKERS
 from .diagrams.renderers import RENDERERS
 from .diagrams.settings import load_diagram_defaults
 from .engines import build_docx_cmd, build_html_cmd, build_lualatex_cmd
-from .engines.lualatex import insert_activity_label
+from .engines.lualatex import insert_activity_label, output_directory
 from .html_validation import validate_html
 from .lint import lint_md
 from .markdown import find_heading, headings, read_text
@@ -71,6 +72,10 @@ class ConversionOptions:
 
 class ConversionError(Exception):
     """A conversión non pode seguir; a mensaxe é para quen usa o programa."""
+
+
+class PandocTimeout(ConversionError):
+    """Venceu o prazo de --timeout."""
 
 
 # ── Ficheiros de entrada ──────────────────────────────────────
@@ -258,7 +263,7 @@ def _run_pandoc(cmd: list[str], source: Path, work_dir: Path,
         result = run_process(cmd, cwd=source.parent, temp_dir=work_dir,
                              timeout=options.timeout)
     except subprocess.TimeoutExpired:
-        raise ConversionError(
+        raise PandocTimeout(
             f'Pandoc non rematou en {options.timeout:g} segundos '
             f'(--timeout cambia o límite)') from None
     except OSError as error:
@@ -273,11 +278,39 @@ def _run_pandoc(cmd: list[str], source: Path, work_dir: Path,
     return stderr
 
 
+def _run_latex(cmd: list[str], source: Path, work_dir: Path,
+               options: ConversionOptions) -> str:
+    """Executa Pandoc para facer un PDF e devolve o seu stderr.
+
+    Cos auxiliares da conversión anterior adoita abondar unha pasada de LaTeX. Se
+    con eles falla, ou non chega ao PDF definitivo, bórranse e faise desde cero.
+    """
+    directory = work_dir / 'latex-anterior'
+    directory.mkdir()
+    if aux_files.restore(source, directory):
+        try:
+            stderr = _run_pandoc([*cmd, output_directory(directory)],
+                                 source, work_dir, options)
+            if aux_files.is_final(directory):
+                aux_files.save(source, directory)
+                return stderr
+        except PandocTimeout:
+            aux_files.discard(source)
+            raise
+        except ConversionError:
+            pass
+        aux_files.discard(source)
+    return _run_with_stable_toc(cmd, source, work_dir, options)
+
+
 def _run_with_stable_toc(cmd: list[str], source: Path, work_dir: Path,
                          options: ConversionOptions) -> str:
     """Executa Pandoc e, se o índice non estabiliza, repite co ancho fixo."""
-    stderr = _run_pandoc(cmd, source, work_dir, options)
-    if options.engine != 'lualatex' or 'MD2PDF_TOC_UNSTABLE' not in stderr:
+    directory = work_dir / 'latex'
+    directory.mkdir()
+    stderr = _run_pandoc([*cmd, output_directory(directory)], source, work_dir, options)
+    if 'MD2PDF_TOC_UNSTABLE' not in stderr:
+        aux_files.save(source, directory)
         return stderr
     print('    ⚠ O índice non estabilizou: repítese co ancho de referencia.',
           file=sys.stderr)
@@ -424,7 +457,10 @@ def _build(processed: str, source: Path, work_dir: Path, template: Path | None,
     })
     if options.debug:
         _print_debug(cmd, source)
-    stderr = _run_with_stable_toc(cmd, source, work_dir, options)
+    # Desde LuaLaTeX tamén se pode exportar o .tex, que Pandoc non compila
+    run = (_run_latex if options.engine == 'lualatex' and suffix.lower() == '.pdf'
+           else _run_pandoc)
+    stderr = run(cmd, source, work_dir, options)
     _report_warnings(stderr)
     _check_overflow(stderr, options.strict)
     return result

@@ -101,8 +101,12 @@ local function subset(values,allowed)
   return true
 end
 
+-- O que mediu a pasada anterior, agás se era a primeira (latex-passes.lua): o
+-- índice que le esa pode ser o doutra versión do documento.
 function M.restore(raw,key,width,fixed)
-  M.previous={raw=raw,key=key,width=width,fixed=fixed==1}
+  if not mdpdf_first_run and raw~='first' then
+    M.previous={raw=raw,key=key,width=width,fixed=fixed==1}
+  end
 end
 
 function M.start(body,reference,gap)
@@ -254,7 +258,9 @@ function M.complete()
   local width=M.selected or M.reference
   local fixed=(M.force_fixed or M.unsupported or (not M.selected and M.expected>0)) and 1 or 0
   if M.expected>0 and M.read_hash~='none' then
-    tex.sprint('\\mdpdfTocWriteCache{'..M.read_hash..'}{'..M.key..'}{'..width..'}{'..fixed..'}')
+    -- Escríbese sempre: a propia orde cambia o espazo vertical
+    local raw=mdpdf_first_run and 'first' or M.read_hash
+    tex.sprint('\\mdpdfTocWriteCache{'..raw..'}{'..M.key..'}{'..width..'}{'..fixed..'}')
   end
   if M.reason then warning(M.reason) end
   texio.write_nl('log',string.format('md2pdf-toc width_mm=%.3f reference_mm=%.3f entries=%d trials=%d cached=%s fallback=%d',

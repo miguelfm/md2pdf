@@ -1,8 +1,8 @@
-"""Caché dos diagramas xa debuxados, no cartafol persoal de caché.
+"""Cartafol persoal de caché: diagramas xa debuxados e auxiliares de LaTeX.
 
-Antes estaba no cartafol temporal do sistema, cun nome fixo: nun equipo
-compartido, outra conta podía crealo antes e deixar os diagramas sen debuxar ou
-pór nel o que quixese.
+Os diagramas estaban antes no cartafol temporal do sistema, cun nome fixo: nun
+equipo compartido, outra conta podía crealo antes e deixar os diagramas sen
+debuxar ou pór nel o que quixese.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 MAX_AGE_DAYS = 60
-_SUFFIXES = frozenset({'.pdf', '.svg', '.png'})
+_SUFFIXES = frozenset({'.pdf', '.svg', '.png', '.json'})
 
 
 def user_cache() -> Path:
@@ -28,7 +28,7 @@ def user_cache() -> Path:
 
 
 def cache_dir(fallback: Path | None = None) -> Path:
-    """Cartafol da caché. Se non se pode escribir nel, `fallback`."""
+    """Cartafol dos diagramas. Se non se pode escribir nel, `fallback`."""
     directory = user_cache() / 'diagrams'
     try:
         directory.mkdir(parents=True, exist_ok=True)

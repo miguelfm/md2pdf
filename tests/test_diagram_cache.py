@@ -10,8 +10,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from md2pdf import process
+from md2pdf.cache import MAX_AGE_DAYS, cache_dir, prune
 from md2pdf.diagrams import processor
-from md2pdf.diagrams.cache import MAX_AGE_DAYS, cache_dir, prune
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'rutas de Linux')
@@ -32,10 +32,10 @@ class PruneTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             old = time.time() - (MAX_AGE_DAYS + 1) * 86400
-            for name in ('vello.pdf', 'novo.pdf', 'vello.txt'):
+            for name in ('vello.pdf', 'vello.json', 'novo.pdf', 'vello.txt'):
                 (root / name).write_text('')
             (root / 'render-x').mkdir()
-            for name in ('vello.pdf', 'vello.txt', 'render-x'):
+            for name in ('vello.pdf', 'vello.json', 'vello.txt', 'render-x'):
                 os.utime(root / name, (old, old))
             prune(root)
             self.assertEqual({path.name for path in root.iterdir()}, {'novo.pdf', 'vello.txt'})

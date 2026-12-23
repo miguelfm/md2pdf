@@ -147,4 +147,4 @@ python -m unittest discover -s tests -v
 - **`base.py`**: `BaseRenderer`, with what every type of diagram has to offer, and `run_tool`, which runs its program with a time limit.
 - **`renderers.py`** and **`vegalite.py`**: one class for each program. It declares its fence languages, executables, and options with their valid values, and implements `render()`. A new renderer only has to be added to the `RENDERERS` list.
 - **`processor.py`**: finds the blocks, applies their options and the document defaults, draws what is not in the cache, and writes the images into the Markdown.
-- **`cache.py`**, **`validation.py`**, and **`common.py`**: cache directory and expiry, checks of the generated files, and size of the figures.
+- **`validation.py`** and **`common.py`**: checks of the generated files, and size of the figures. The cache directory and its expiry are in `md2pdf/cache.py`, shared with the [LaTeX auxiliary files](README.md#pdf--lualatex).

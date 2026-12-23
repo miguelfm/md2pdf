@@ -93,7 +93,7 @@ Installed resources are read from the installed copy, not from your checkout. Af
 python install-md2pdf.py --remove
 ```
 
-This also removes the diagram cache, the private Python environment and, on Windows, the `PATH` entries. The line added to a Linux shell stays, because `~/.local/bin` is shared with other programs. Files that do not belong to md2pdf stay in the data directory.
+This also removes the cache, the private Python environment and, on Windows, the `PATH` entries. The line added to a Linux shell stays, because `~/.local/bin` is shared with other programs. Files that do not belong to md2pdf stay in the data directory.
 
 ### Run from a checkout
 
@@ -596,7 +596,11 @@ Each file is also listed once among the document's attachments, for viewers that
 
 The default output uses a project-owned KOMA-Script template and preamble: body typography, table layout, code blocks, vector FontAwesome5 icons, footnotes, and STIX Two Math equations. Nearly all the conversion time is LuaLaTeX: several seconds for a few pages.
 
-With a table of contents, Pandoc always runs LuaLaTeX three times. The third run only matters if the second one changed the auxiliary files (table of contents, references). `latex-passes.lua` compares them: when they have not changed, the PDF is already final, so the run ends at once and repeats the messages of the previous one, which is where Pandoc reads its warnings.
+With a table of contents, Pandoc always runs LuaLaTeX three times, because each run reads the auxiliary files (table of contents, references) that the previous one wrote. When a run writes the same as it read, the next one would give the same result: `latex-passes.lua` ends it at once, repeating the messages of the previous one, which is where Pandoc reads its warnings.
+
+md2pdf keeps the auxiliary files of the last conversion of each document and starts the next one from them. If an edit moves nothing in the table of contents or the references, one run is enough; if it does, the usual two are made. A PDF made this way is only accepted when its last run wrote the same auxiliary files that it read. Otherwise, or if LaTeX fails, they are deleted and the conversion starts again from nothing.
+
+These files take a few kilobytes per document and contain its headings. They are in a `latex` directory beside the one for [diagrams](DIAGRAMS.md#paths-caching-and-trust), never next to the document, and those unused for 60 days are deleted. After an update of md2pdf or of the `lualatex` program, the previous ones are not used. Documents in the temporary directory of the system leave none.
 
 ### DOCX
 
@@ -780,9 +784,12 @@ md2pdf/
 │   ├── lint.py                Structural checks
 │   ├── html_validation.py     HTML output checks
 │   ├── converter.py           Conversion orchestration
+│   ├── aux_files.py           LaTeX auxiliary files kept for the next conversion
+│   ├── cache.py               Personal cache directory and expiry
 │   ├── ims.py                 IMS packaging
 │   ├── process.py             External programs: timeouts and interruption
-│   ├── diagrams/              Renderers, processing, validation, cache
+│   ├── programs.py            External programs: where they are, how to install them
+│   ├── diagrams/              Renderers, processing, validation
 │   ├── mermaid.py             Mermaid compatibility API
 │   └── engines/               LuaLaTeX, DOCX, and HTML engines
 ├── md2pdf.latex               Pandoc / KOMA-Script PDF template
@@ -869,7 +876,7 @@ Preprocessing produces ordinary Markdown images with explicit sizes. Pandoc then
 
 ### Where the time goes
 
-Measured on a desktop PC with TeX Live 2026 and the diagrams already cached:
+Measured on a desktop PC with TeX Live 2026 and the diagrams already cached, the first time each document is converted:
 
 | Output | Total | LuaLaTeX | Lua filters | Python | Rest of Pandoc |
 |---|--:|--:|--:|--:|--:|
@@ -878,7 +885,9 @@ Measured on a desktop PC with TeX Live 2026 and the diagrams already cached:
 | HTML, same text as the 51 pages | 0.37 s | – | 0.15 s | 0.08 s | 0.13 s |
 | DOCX, same text | 0.43 s | – | 0.25 s | 0.08 s | 0.10 s |
 
-A rewrite in a compiled language such as Rust could only speed up the filters and the Python code: a few tenths of a second per document, in exchange for a second toolchain and a binary to distribute for each system. For PDF, what counts is the number of LaTeX runs and what each one does, which is why the redundant third run is skipped and the table of contents is measured from its smallest possible width. For many documents, use `--jobs`.
+Converting the PDF again after an edit takes 3.9 s and 5.2 s when the table of contents stays the same. When it changes, it takes about 0.3 s more than the first time, because the first LaTeX run already typesets a table of contents.
+
+A rewrite in a compiled language such as Rust could only speed up the filters and the Python code: a few tenths of a second per document, in exchange for a second toolchain and a binary to distribute for each system. For PDF, what counts is the number of LaTeX runs and what each one does, which is why the redundant ones are skipped and the table of contents is measured from its smallest possible width. For many documents, use `--jobs`.
 
 ## Customization
 

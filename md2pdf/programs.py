@@ -134,6 +134,17 @@ def extend_path() -> None:
     os.environ['PATH'] = os.pathsep.join(entries)
 
 
+def fingerprint(program: str | Path) -> list[str | int]:
+    """Ruta, tamaño e data: identifica unha versión do programa, agás que a
+    actualización deixe igual o lanzador."""
+    program = Path(program).resolve()
+    try:
+        stat = program.stat()
+    except OSError:
+        return [str(program)]
+    return [str(program), stat.st_size, stat.st_mtime_ns]
+
+
 # ── Como se instalan ──────────────────────────────────────────
 
 def _system() -> str:

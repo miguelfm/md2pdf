@@ -19,8 +19,10 @@
 \newdimen\mdpdfTocPageWidth
 \newdimen\mdpdfTocRightIndent
 \newcommand*\mdpdfTocCache[4]{\directlua{mdpdf_toc.restore('#1','#2',#3,#4)}}
+% Coa súa definición: na conversión seguinte pode non haber índice.
 \newcommand*\mdpdfTocWriteCache[4]{%
-  \protected@write\@auxout{}{\string\mdpdfTocCache{#1}{#2}{#3}{#4}}%
+  \protected@write\@auxout{}{\string\providecommand\string\mdpdfTocCache[4]{}^^J%
+    \string\mdpdfTocCache{#1}{#2}{#3}{#4}}%
 }
 
 \newcommand*\mdpdfTocContents{%

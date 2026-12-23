@@ -9,13 +9,16 @@ from md2pdf.config import _pandoc_version
 from md2pdf.engines import lualatex
 from tests.test_pipeline import PipelineCase
 
-# Fai as veces de lualatex, e apunta a data que ten o PDF despois de cada pasada
+# Fai as veces de lualatex, e apunta se a pasada foi completa: as que se saltan
+# repiten o rexistro da anterior a continuación do seu
 SPY = """#!{python}
 import os, subprocess, sys
 code = subprocess.run([{real!r}, *sys.argv[1:]]).returncode
-pdf = os.path.splitext(sys.argv[-1])[0] + '.pdf'
+directory = sys.argv[sys.argv.index('-output-directory') + 1]
+with open(os.path.join(directory, 'input.log'), encoding='utf-8', errors='replace') as log:
+    full = log.read().count('This is Lua') == 1
 with open({log!r}, 'a') as log:
-    print(os.stat(pdf).st_mtime_ns if os.path.exists(pdf) else 0, file=log)
+    print('completa' if full else 'saltada', file=log)
 sys.exit(code)
 """
 
@@ -23,20 +26,28 @@ sys.exit(code)
 @unittest.skipIf(sys.platform == 'win32', 'lualatex substitúese por un script')
 @unittest.skipUnless(shutil.which('pandoc') and shutil.which('lualatex'),
                      'faltan pandoc ou lualatex')
-class LatexPassesTests(PipelineCase):
-    def passes(self, markdown, **options):
-        """Se cada pasada que lanzou Pandoc escribiu o PDF, e os avisos."""
-        spy, log = self.root / 'bin/lualatex', self.root / 'pasadas'
+class PassesCase(PipelineCase):
+    def setUp(self):
+        super().setUp()
+        self.log, spy = self.root / 'pasadas', self.root / 'bin/lualatex'
         spy.parent.mkdir()
         spy.write_text(SPY.format(python=sys.executable, real=shutil.which('lualatex'),
-                                  log=str(log)), encoding='utf-8')
+                                  log=str(self.log)), encoding='utf-8')
         spy.chmod(0o755)
-        path = os.pathsep.join([str(spy.parent), os.environ['PATH']])
+
+    def passes(self, markdown, **options):
+        """Se foi completa cada pasada que lanzou Pandoc, e os avisos."""
+        self.log.unlink(missing_ok=True)
+        path = os.pathsep.join([str(self.root / 'bin'), os.environ['PATH']])
         with mock.patch.dict(os.environ, PATH=path):
             _, messages = self.convert(markdown, '.pdf', **options)
-        dates = log.read_text(encoding='utf-8').split()
-        return [new != old for old, new in zip(['0', *dates], dates)], messages
+        return self.runs(), messages
 
+    def runs(self):
+        return [run == 'completa' for run in self.log.read_text(encoding='utf-8').split()]
+
+
+class LatexPassesTests(PassesCase):
     def test_the_third_one_is_skipped_and_keeps_the_warnings(self):
         passes, messages = self.passes(
             '# T\n\n## Un\n\n```{=latex}\n\\noindent\\hbox to 25cm{ancho\\hfill fin}\n```\n\n'
@@ -61,10 +72,11 @@ class LatexPassesTests(PipelineCase):
             '## Dous {#fin}\n\nTexto.\n')
         self.assertEqual(passes[:3], [True, True, True])
 
-    def test_an_error_in_every_run_is_still_an_error(self):
+    def test_an_error_is_not_repeated_but_is_still_an_error(self):
         # Pandoc só mira o resultado da última
         with self.assertRaisesRegex(AssertionError, 'ordequenonhai'):
             self.passes('# T\n\n## Un\n\n`\\ordequenonhai`{=latex}\n')
+        self.assertEqual(self.runs(), [True, True, False])
 
     def test_an_exported_tex_always_runs_in_full(self):
         self.assertNotIn('dofile', self.convert('# T\n\nTexto.\n', '.tex', toc=False)[0]

@@ -16,10 +16,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..cache import cache_dir, prune
 from ..markdown import Region, code_language, fences
 from ..process import parallel
+from ..programs import fingerprint
 from .base import BOOLEAN, BaseRenderer, RenderContext
-from .cache import cache_dir, prune
 from .common import FORMAT_BY_ENGINE, TEXTWIDTH_PT, figure, width_attr
 from .renderers import RENDERERS
 from .validation import pdf_font_warning, validate_output, validation_warning
@@ -191,18 +192,9 @@ def _find_programs(diagrams: list[_Diagram], stats: DiagramStats) -> None:
 
 
 def _cache_key(diagram: _Diagram, directory: Path | None) -> str:
-    """Identifica o debuxo polo seu contido, as súas opcións e o programa.
-
-    Do programa míranse a ruta, o tamaño e a data: unha actualización que deixe
-    igual o lanzador non se detecta.
-    """
-    renderer, program = diagram.renderer, Path(diagram.executable).resolve()
-    try:
-        stat = program.stat()
-        identity = [str(program), stat.st_size, stat.st_mtime_ns]
-    except OSError:
-        identity = [str(program)]
-    key = [renderer.name, renderer.cache_tag(), identity, diagram.fmt,
+    """Identifica o debuxo polo seu contido, as súas opcións e o programa."""
+    renderer = diagram.renderer
+    key = [renderer.name, renderer.cache_tag(), fingerprint(diagram.executable), diagram.fmt,
            sorted(diagram.render_options.items()), diagram.region.body,
            # O mesmo texto pode citar ficheiros distintos noutro cartafol
            str(directory) if diagram.external else '']

@@ -1,21 +1,25 @@
 -- latex-passes.lua — Aforra as pasadas de LaTeX que non cambiarían nada
 --
 -- Cada pasada le os ficheiros auxiliares que deixou a anterior (índice,
--- referencias) e escribe os seus. Pandoc non mira se fai falta outra: se hai
--- índice, fai sempre tres. Cando unha vai ler o mesmo que leu a anterior, o PDF
--- que hai xa é o definitivo, e remata aquí, antes de cargar paquetes e fontes.
+-- referencias) e escribe os seus. Se escribe o mesmo que leu, a seguinte daría o
+-- mesmo resultado, sexa un PDF ou un erro. Pandoc non o mira (se hai índice, fai
+-- sempre tres), así que as que sobran rematan aquí, antes de cargar paquetes e
+-- fontes. A primeira pode partir dos da conversión anterior (aux_files.py).
 
--- Pandoc compila nun cartafol temporal, que LuaTeX di desde a versión 1.18
+-- Pandoc compila nun cartafol aparte, que LuaTeX di desde a versión 1.18
 local dir = status.output_directory
 for i, option in ipairs(arg) do
   if not dir and option:find('^%-%-?output%-directory$') then dir = arg[i + 1] end
 end
 if not dir then return end
 
--- Cambian na segunda pasada sen que cambie o documento: o ancho do índice que
--- xa mediu toc-width.lua, e un de KOMA-Script que só se le con dynnumwidth.
-local IRRELEVANT = { '\\mdpdfTocCache[^\n]*\n', '[^\n]*@lastmaxnumwidth[^\n]*\n' }
-local NOT_READ = { tex = true, log = true, pdf = true, passes = true, warnings = true }
+-- Cambian aínda que non cambie nada do que se ve
+local IRRELEVANT = {
+  '[^\n]*\\mdpdfTocCache[^\n]*\n',      -- o ancho do índice que mediu toc-width.lua
+  '[^\n]*@lastmaxnumwidth[^\n]*\n',     -- de KOMA-Script, que só o le con dynnumwidth
+  'srcline={%d*},srcfile={%x*}',        -- de bookmark, para as súas mensaxes
+}
+local NOT_READ = { tex = true, log = true, pdf = true, final = true }
 
 local base = dir .. '/' .. tex.jobname .. '.'
 
@@ -27,40 +31,35 @@ local function read(extension)
   return text
 end
 
-local function write(extension, text)
-  local file = io.open(base .. extension, 'wb')
-  if file then file:write(text):close() end
-end
-
-local extensions = {}
-for name in lfs.dir(dir) do
-  local extension = name:sub(1, #tex.jobname + 1) == tex.jobname .. '.'
-    and name:sub(#tex.jobname + 2)
-  if extension and not NOT_READ[extension] then table.insert(extensions, extension) end
-end
-table.sort(extensions)
-
-local state = {}
-for _, extension in ipairs(extensions) do
-  local text = read(extension)
-  for _, pattern in ipairs(IRRELEVANT) do text = text:gsub(pattern, '') end
-  table.insert(state, extension .. '\n' .. text)
-end
-state = md5.sumhexa(table.concat(state, '\n'))
-
-if read('passes') == state then
-  -- Os avisos sácaos Pandoc do que di a última pasada, que é esta
-  texio.write('term and log', '\n' .. read('warnings'))
-  os.exit(0)
-end
-os.remove(base .. 'passes')
-
--- Só conta unha pasada que rematase o PDF: se falla, Pandoc fai igual as demais,
--- e teñen que fallar tamén.
-luatexbase.add_to_callback('wrapup_run', function()      -- o rexistro xa está pechado
-  local log = read('log')
-  if log:find('Output written on', 1, true) then
-    write('warnings', log)
-    write('passes', state)
+local function auxiliaries()
+  local texts = {}
+  for name in lfs.dir(dir) do
+    local extension = name:sub(1, #tex.jobname + 1) == tex.jobname .. '.'
+      and name:sub(#tex.jobname + 2)
+    if extension and not NOT_READ[extension] then
+      local text = read(extension)
+      for _, pattern in ipairs(IRRELEVANT) do text = text:gsub(pattern, '') end
+      table.insert(texts, extension .. '\n' .. text)
+    end
   end
-end, 'md2pdf: datos para a pasada seguinte')
+  table.sort(texts)
+  return table.concat(texts, '\n')
+end
+
+-- Pandoc só mira a última pasada, que é esta: ten que dicir e devolver o mesmo
+local last = read('final')
+if last ~= '' then
+  texio.write('term and log', '\n' .. last)
+  os.exit(last:find('Output written on', 1, true) and 0 or 1)
+end
+
+-- Aínda non hai PDF: o índice que se vai ler pode ser doutra conversión
+mdpdf_first_run = not lfs.attributes(base .. 'pdf')
+
+local before = auxiliaries()
+luatexbase.add_to_callback('wrapup_run', function()     -- os ficheiros xa están pechados
+  if auxiliaries() == before then
+    local file = io.open(base .. 'final', 'wb')
+    if file then file:write(read('log')):close() end
+  end
+end, 'md2pdf: pasada definitiva')
