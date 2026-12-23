@@ -74,7 +74,7 @@ The same settings work in `metadata.yaml`. Precedence is evaluated per option:
 
 Renderers run in the Markdown file's directory, so relative imports and images start there, but write nothing in it. Up to four diagrams are drawn at once. External resources are not automatically downloaded or packaged.
 
-Diagrams are cached for each user, and those unused for 60 days are deleted:
+Diagrams, and the [SVG images](README.md#svg-images) already converted, are cached for each user. Those unused for 60 days are deleted:
 
 | System | Cache directory |
 |---|---|
@@ -147,4 +147,4 @@ python -m unittest discover -s tests -v
 - **`base.py`**: `BaseRenderer`, with what every type of diagram has to offer, and `run_tool`, which runs its program with a time limit.
 - **`renderers.py`** and **`vegalite.py`**: one class for each program. It declares its fence languages, executables, and options with their valid values, and implements `render()`. A new renderer only has to be added to the `RENDERERS` list.
 - **`processor.py`**: finds the blocks, applies their options and the document defaults, draws what is not in the cache, and writes the images into the Markdown.
-- **`validation.py`** and **`common.py`**: checks of the generated files, and size of the figures. The cache directory and its expiry are in `md2pdf/cache.py`, shared with the [LaTeX auxiliary files](README.md#pdf--lualatex).
+- **`validation.py`** and **`common.py`**: checks of the generated files, and size of the figures. The cache directory and its expiry are in `md2pdf/cache.py`, shared with the [SVG images](README.md#svg-images) and the [LaTeX auxiliary files](README.md#pdf--lualatex).

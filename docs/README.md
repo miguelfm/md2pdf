@@ -83,7 +83,7 @@ On Linux, the launcher is installed at `~/.local/bin/md2pdf`; the package, templ
 
 The installer also:
 
-- Adds the launcher directory to your `PATH` if it is missing: in `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/conf.d/md2pdf.fish`, according to your shell; on Windows, in the variable of your account, together with the directories of Graphviz, TeX Live, and npm. Open a new terminal afterwards. `--no-path` prevents it.
+- Adds the launcher directory to your `PATH` if it is missing: in `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/conf.d/md2pdf.fish`, according to your shell; on Windows, in the variable of your account, together with the directories of Graphviz, TeX Live, npm, and SumatraPDF. Open a new terminal afterwards. `--no-path` prevents it.
 - Creates a private Python environment with all the optional libraries, in the `venv` directory of the installation, when the Python that runs it lacks any of them. That Python needs to be 3.10 or later. The launcher uses the one that has the libraries.
 - Reports missing programs, LaTeX packages, and fonts, and how to install them. It does not install them itself.
 
@@ -173,7 +173,7 @@ A viewer that reloads updated PDFs, such as SumatraPDF on Windows or Zathura/Evi
 | `--timeout S` | Seconds allowed for each document; `0` removes the limit | `600` |
 | `--plain` | Omit TOC, styled title, activity label, and numbering | Off |
 | `--debug` | Save intermediate files in `md2pdf_debug/`, next to the document, and print the Pandoc command | Off |
-| `--strict` | Fail on structural Markdown and diagram errors, and on content that falls off a PDF page; also validate HTML/IMS targets | Off |
+| `--strict` | Fail on structural Markdown errors, on diagrams and SVG images that cannot be drawn, and on content that falls off a PDF page; also validate HTML/IMS targets | Off |
 | `--no-callouts` | Disable callout filtering | Callouts enabled |
 | `--no-decimal-align` | Disable decimal alignment in numeric table columns | PDF alignment enabled |
 | `--no-terminal-blocks` | Disable distinct terminal-block styling | Styling enabled |
@@ -574,6 +574,8 @@ Images are limited to text width. In PDF, figures are placed at their source pos
 ![Application architecture](img/architecture.png){#fig:architecture width=80%}
 ```
 
+Leave a blank line before and after the image. In the same paragraph as some text, it has no caption or number and, if it is wide, it can fall off the page in PDF.
+
 Informative images need descriptive text. Purely decorative images can use `![](logo.png){.decorative}`. In HTML and IMS, local images are embedded into the output.
 
 An image without explicit dimensions keeps its natural size, reduced if necessary to fit the line and the page. A figure taller than the page is reduced until its caption fits below it. Set a width, such as `{width=60%}`, when the natural size is not the right one.
@@ -586,11 +588,11 @@ SVG images are used like any other, from a file (`.svg` or `.svgz`), a URL, or a
 ![Network of the classroom](img/network.svg){#fig:network width=80%}
 ```
 
-HTML embeds them as they are. LaTeX cannot read SVG, and Word does not show all of it, so md2pdf converts them first with a browser: to vector PDF, where text can still be selected and searched, and to high-resolution PNG for DOCX. They look as they do on a web page, including the HTML labels, embedded fonts, and CSS variables in what draw.io, Excalidraw, or Figma export. The result is cached, like that of the diagrams.
+HTML embeds them as they are. LaTeX cannot read SVG, and Word does not show all of it, so md2pdf converts them first with a browser: to vector PDF, where text can still be selected and searched, and to high-resolution PNG for DOCX. They look as they do on a web page, including the HTML labels, embedded fonts, and CSS variables in what draw.io, Excalidraw, or Figma export. The result is kept in the [cache of the diagrams](DIAGRAMS.md#paths-caching-and-trust).
 
 - The natural size is that of the `width` and `height` of the SVG, or that of its `viewBox`.
 - Text in a font that is not installed is shown in a similar one. When exporting, embed the fonts or convert the text to paths if it has to be identical everywhere.
-- Pictures linked from inside the SVG are included if their path is right. External style sheets are not.
+- Pictures linked from inside the SVG are included if their path is right, except in an SVG taken from a URL. External style sheets are not.
 - An image that cannot be converted is replaced by its description, with a warning that says why. With `--strict`, the conversion fails.
 
 With `rsvg-convert` instead of a browser, the labels of draw.io come out blurred and the image ends with `Text is not SVG - cannot display`.
@@ -756,7 +758,7 @@ The default document language is Galician; use `--lang` for another language. Th
 
 Before conversion, md2pdf reports unclosed or misplaced YAML, missing or unclosed code fences, malformed/unclosed callouts, missing blank lines after callout openings, headings glued to the paragraph above, and multiple level-one headings.
 
-Normally these are warnings. With `--strict`, structural problems stop conversion before Pandoc and return a nonzero status. Diagram failures also stop strict conversion. Diagram small-text and reduced-validation warnings do not.
+Normally these are warnings. With `--strict`, structural problems stop conversion before Pandoc and return a nonzero status. Diagrams and SVG images that cannot be drawn also stop strict conversion. Diagram small-text and reduced-validation warnings do not.
 
 HTML checks the final output for duplicate IDs, broken internal links, invalid `aria-labelledby` targets, unresolved figure/table references, and informative images without alternative text. Strict mode does not write invalid HTML. IMS adds checks for excluded Markdown destinations and missing local resources.
 
@@ -825,7 +827,8 @@ md2pdf/
 ├── drake-jb.theme             Syntax highlighting theme
 ├── javadoc.xml                Javadoc syntax adjustment
 ├── *.lua                      Pandoc transformations and layout filters
-├── scripts/windows/           Assisted Windows setup and smoke sample
+├── scripts/proba.md           Sample document that checks an installation
+├── scripts/windows/           Assisted Windows setup
 ├── tests/                     Automated tests and fixtures
 └── docs/                      User guides, examples, and verification notes
 ```
@@ -900,9 +903,9 @@ For the same reason, SVG images are not converted by a filter. If the text of a 
 
 ### Why draw SVG images with a browser?
 
-Pandoc converts them with `rsvg-convert`, which has no maintained package for Windows and does not support the HTML text that draw.io and similar tools export. The other candidates are worse: vl-convert, already used for Vega-Lite, silently drops the text whose font is missing and paints modern CSS colors black; Inkscape is a large program only for this. A browser is what SVG files are tested with, every Windows has one, and Mermaid already needs it.
+Pandoc converts them with `rsvg-convert`, which has no maintained package for Windows and does not support the HTML text that draw.io and similar tools export. The other candidates are worse: vl-convert, already used for Vega-Lite, silently drops the text whose font is missing and paints modern CSS colors black; Inkscape is a large program only for this. A browser is what SVG files are tested with, every Windows has one, and Mermaid already needs it. The SVG goes inside an `<img>`, where browsers do not run its scripts or load other files.
 
-In a test with some 300 images from all kinds of programs, the browser gave the same size as `rsvg-convert` in all that both could draw. It takes 0.1 to 0.2 s per image on Linux and about 2 s with Edge on Windows, the first time.
+In a test with some 300 images from all kinds of programs, the browser gave the same size as `rsvg-convert` in all that both could draw. It takes 0.1 to 0.2 s per image on Linux, the first time. On Windows, a document with 22 images took 9 s with the browser of Mermaid CLI and 48 s with Edge.
 
 ### Where the time goes
 

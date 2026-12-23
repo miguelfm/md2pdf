@@ -480,6 +480,8 @@ The controller separates the model and view in @fig:mvc.
 
 The description supplies a numbered caption and HTML alternative text. Informative `![](image.png)` without text warns in HTML and fails strict mode. Pure decoration can use `![](logo.png){.decorative}`.
 
+Leave a blank line before and after the image: in the same paragraph as some text, it has no caption or number and, if it is wide, it can fall off the page in PDF.
+
 Do not add legacy manual `*Figura 3. ...*` captions. Paths are relative to the source Markdown; HTML and IMS embed local images.
 
 ### 16.2 Large images
@@ -653,9 +655,9 @@ Before conversion, md2pdf reports malformed/unclosed front matter, missing/unclo
 
 Text that HTML takes for a tag disappears from every output: `List<String>` loses `<String>`, and `<?php` everything up to the next `>`. md2pdf reports it; write such text in backticks.
 
-Diagram failures also warn. PDF reports the pages where content falls off the paper. HTML adds checks for duplicate IDs, broken internal links, unresolved figure/table references, invalid `aria-labelledby` targets, and informative images without alternative text. IMS checks missing resources and excluded Markdown destinations.
+Diagrams and SVG images that cannot be drawn also warn. PDF reports the pages where content falls off the paper. HTML adds checks for duplicate IDs, broken internal links, unresolved figure/table references, invalid `aria-labelledby` targets, and informative images without alternative text. IMS checks missing resources and excluded Markdown destinations.
 
-Normal mode continues after these warnings where possible, retaining failed diagrams as source code. `--strict` makes these structural/rendering/target errors fail conversion with a nonzero status. Small diagram text and reduced-validation warnings remain nonfatal.
+Normal mode continues after these warnings where possible, retaining failed diagrams as source code and failed SVG images as their description. `--strict` makes these structural/rendering/target errors fail conversion with a nonzero status. Small diagram text and reduced-validation warnings remain nonfatal.
 
 ```sh
 md2pdf document.md --lang en --strict
@@ -675,7 +677,7 @@ These are diagnostic starting points, not unique explanations for each error:
 | `Missing $ inserted` | A special character outside code/math |
 | `File ended while scanning` | An unclosed source construct |
 | `Paragraph ended before \@makecol` | Malformed callout near an unclosed block |
-| LuaLaTeX never completes | A large image or vector PDF without explicit width; see section 16.2 |
+| `Pandoc non rematou en 600 segundos` | Raw LaTeX that calls itself, such as `\newcolumntype{p}[1]{...p{#1}}` |
 
 Inspect the actual source context and logs rather than changing unrelated formatting until the error disappears.
 

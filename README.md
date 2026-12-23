@@ -28,12 +28,13 @@ IMS is a packaging layer over HTML, rather than a separate rendering engine.
 
 - Convert a file, several files, or a directory, several documents at a time with `-j`; use `--watch` to rebuild while you edit.
 - Render **Mermaid, D2, Graphviz, and Vega-Lite** blocks using optional renderers, with caching and output validation.
+- Use SVG images, such as those exported by draw.io, Excalidraw, or Figma, in the three formats without converting them yourself.
 - Use syntax highlighting, highlighted code lines, compact listings, and distinct terminal blocks.
 - Add callouts, numbered figures and tables, cross-references, footnotes, and equations.
 - Fit PDF tables of contents to their entries while preserving wrapping and page-number spacing; [details and opt-out](docs/README.md#table-of-contents-width).
 - Share course metadata between documents and optionally generate a PDF title page.
 - Select a warm reading palette with `--night`, a print palette with `--print`, or serif PDF body text with `--serif`.
-- Catch structural Markdown problems, failed diagrams, and content that falls off a PDF page with `--strict`; HTML also checks internal links, IDs, and image descriptions.
+- Catch structural Markdown problems, failed diagrams and SVG images, and content that falls off a PDF page with `--strict`; HTML also checks internal links, IDs, and image descriptions.
 
 ## Get started
 
@@ -129,7 +130,7 @@ Use one level-one heading for the document title, start sections at `##`, and le
 
 ## Current limits
 
-PDF, HTML, and DOCX share a source format, but their features differ. DOCX has no line highlighting, title page, or print layout. Vega-Lite charts are static. Diagrams require their corresponding renderer, and visual checks are still needed for final documents.
+PDF, HTML, and DOCX share a source format, but their features differ. DOCX has no line highlighting, title page, or print layout. Vega-Lite charts are static. Diagrams require their corresponding renderer, and SVG images in PDF and DOCX need a browser, such as the one that comes with Windows or the one that Mermaid CLI installs. Visual checks are still needed for final documents.
 
 Process Markdown from trusted sources: Pandoc, LaTeX, and the diagram tools are not a sandbox. Read the [diagram guide](docs/DIAGRAMS.md#paths-caching-and-trust) for renderer and resource restrictions.
 

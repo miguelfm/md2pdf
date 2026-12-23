@@ -21,7 +21,7 @@ If something is missing, Windows asks for permission once and a second window in
 
 Open a new terminal afterwards. You can delete the downloaded repository: the installation does not depend on it.
 
-Add `-NoMermaid` to do without Node.js and Mermaid, which take half of that space. Run the script again whenever you want: it only installs what is missing, so it also repairs an incomplete installation or one made with an older version of the scripts.
+Add `-NoMermaid` to do without Node.js and Mermaid, which take half of that space. Edge then draws the [SVG images](README.md#svg-images), about 2 s each the first time, instead of the browser of Mermaid, which is much faster. Run the script again whenever you want: it only installs what is missing, so it also repairs an incomplete installation or one made with an older version of the scripts.
 
 ### Which command to use in each terminal
 
@@ -39,6 +39,7 @@ The launchers are `%LOCALAPPDATA%\md2pdf\md2pdf.cmd` and, for Git Bash, `%LOCALA
 - `Executa este script nun PowerShell normal`: the terminal is elevated. Open one that is not; the script asks for permission when it needs it.
 - Download failures: check network and proxy access to winget (`cdn.winget.microsoft.com` and the site of each program), CTAN, GitHub, npm, and PyPI.
 - `winget non funciona`: some customized Windows images do not include it. Install [App Installer](https://aka.ms/getwinget) from Microsoft and run the script again.
+- `This operation is disabled by Group Policy`, in `01-system.log`: the organization that manages the computer does not allow winget. Its administrator has to allow it, or install the programs.
 - Without administrator credentials, the programs cannot be installed. If Python and Pandoc are already there, md2pdf is installed with whatever is available.
 - `01-system.ps1` can also be run on its own, in an administrator PowerShell, for example to prepare a classroom computer for all its accounts. Each person then runs `02-user.ps1`.
 - TeX Live is frozen every spring. If yours is from a previous year, its packages come from the [TeX Live archive](https://www.tug.org/historic/).
@@ -119,7 +120,7 @@ npm install -g --allow-scripts=puppeteer @mermaid-js/mermaid-cli
 mmdc --version
 ```
 
-Puppeteer/Chromium download and first-run behavior depend on the installed Mermaid package. Rendering can require a substantial browser download. Drawn diagrams are kept in `%LOCALAPPDATA%\md2pdf\cache\diagrams`.
+Puppeteer/Chromium download and first-run behavior depend on the installed Mermaid package. Rendering can require a substantial browser download; md2pdf also uses that browser for [SVG images](README.md#svg-images). Drawn diagrams are kept in `%LOCALAPPDATA%\md2pdf\cache\diagrams`.
 
 ### 5. Fonts
 
@@ -179,7 +180,7 @@ cd C:\Users\YourUser\Projects\md2pdf
 python install-md2pdf.py
 ```
 
-If the Python you use lacks any of the optional libraries, the installer creates a private environment with all of them in `%LOCALAPPDATA%\md2pdf\venv`. It also adds to the `PATH` of your account the launcher directories and those of Graphviz, TeX Live, and npm if they are missing. Use `--no-path` to leave the `PATH` alone, and `--check` to convert a sample document at the end.
+If the Python you use lacks any of the optional libraries, the installer creates a private environment with all of them in `%LOCALAPPDATA%\md2pdf\venv`. It also adds to the `PATH` of your account the launcher directories and those of Graphviz, TeX Live, npm, and SumatraPDF if they are missing. Use `--no-path` to leave the `PATH` alone, and `--check` to convert a sample document at the end.
 
 If files were downloaded individually with unwanted `.txt` extensions, restore their repository names before installing; cloning or extracting a repository ZIP avoids that problem.
 

@@ -118,7 +118,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help='Gardar en md2pdf_debug/ os ficheiros intermedios e imprimir o '
              'comando pandoc')
     add('--strict', action='store_true',
-        help='Abortar se se detectan problemas de estrutura no MD')
+        help='Abortar se hai problemas de estrutura no MD, diagramas ou imaxes '
+             'SVG que non se poden debuxar ou contido que sae do PDF')
     add('--toc-depth', type=_positive_int, default=3, metavar='N',
         help='Profundidade do TOC (defecto: 3)')
     add('--lang', default='',
