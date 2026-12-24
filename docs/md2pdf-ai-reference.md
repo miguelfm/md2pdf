@@ -480,7 +480,7 @@ The controller separates the model and view in @fig:mvc.
 
 The description supplies a numbered caption and HTML alternative text. Informative `![](image.png)` without text warns in HTML and fails strict mode. Pure decoration can use `![](logo.png){.decorative}`.
 
-Leave a blank line before and after the image: in the same paragraph as some text, it has no caption or number and, if it is wide, it can fall off the page in PDF.
+Leave a blank line before and after the image: in the same paragraph as some text, it has no caption or number. Do not put wide images in a table: in PDF they can fall off the page, and in HTML they push the other columns out of view. To place an image beside some text, use [columns](#188-side-by-side-columns).
 
 Do not add legacy manual `*Figura 3. ...*` captions. Paths are relative to the source Markdown; HTML and IMS embed local images.
 
@@ -602,7 +602,7 @@ Do not add `{#eq:...}` or `@eq:...`: equation cross-references are unsupported. 
 
 ### 18.8 Side-by-side columns
 
-Pandoc's column divs place short blocks next to each other, such as two small tables that are read together:
+Pandoc's column divs place short blocks next to each other, such as two small tables that are read together, or a screenshot and its explanation:
 
 ```markdown
 :::: columns

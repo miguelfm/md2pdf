@@ -174,6 +174,22 @@
 % cadrase nel deixaba a páxina seguinte cinco liñas máis curta.
 \appto\@floatboxreset{\addtolength{\textheight}{-5\baselineskip}}
 \setkeys{Gin}{width=\mdpdf@width,height=\mdpdf@height,keepaspectratio}
+% Unha imaxe de máis de media liña que non cabe a carón do texto que leva diante, no
+% mesmo parágrafo, baixa á liña seguinte, como en Word e en HTML. TeX non parte aí
+% pola súa conta, porque a liña quedaría demasiado curta: deixaba que a imaxe se
+% saíse da páxina. O estiramento só conta se se corta nese punto. Enriba da imaxe,
+% \lineskip só dá 1 pt. O 1pt do final é para o redondeo: unha imaxe do ancho da
+% liña pode pasar dela unhas centésimas, e TeX deixaría diante unha liña baleira.
+\newcommand{\mdpdf@imagebreak}{%
+  \ifinner\else\ifdim\Gin@req@width>.51\linewidth
+    \ifnum\directlua{local before = node.dimensions(tex.nest.top.head)
+        tex.print((before > 0 and before + \number\Gin@req@width > \number\linewidth)
+                  and 1 or 0)}=\@ne
+      \hskip 0pt plus 1fil\penalty 5000\hskip 0pt plus -1fil\relax
+      \vadjust pre{\vskip 4pt}%
+      \nobreak\hskip 0pt minus 1pt\relax
+  \fi\fi\fi}
+\patchcmd{\Gin@setfile}{\leavevmode}{\mdpdf@imagebreak\leavevmode}{}{}
 \makeatother
 \usepackage{caption}
 \AtBeginDocument{%

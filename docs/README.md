@@ -574,7 +574,7 @@ Images are limited to text width. In PDF, figures are placed at their source pos
 ![Application architecture](img/architecture.png){#fig:architecture width=80%}
 ```
 
-Leave a blank line before and after the image. In the same paragraph as some text, it has no caption or number and, if it is wide, it can fall off the page in PDF.
+Leave a blank line before and after the image. In the same paragraph as some text, it has no caption or number; if it does not fit in the rest of the line, it goes on the next one. Do not put wide images in a table: in PDF they can fall off the page, and in HTML they push the other columns out of view. To place an image beside some text, use [side-by-side columns](md2pdf-ai-reference.md#188-side-by-side-columns).
 
 Informative images need descriptive text. Purely decorative images can use `![](logo.png){.decorative}`. In HTML and IMS, local images are embedded into the output.
 

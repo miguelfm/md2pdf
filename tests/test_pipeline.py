@@ -265,6 +265,33 @@ class PdfTests(PipelineCase):
                              ) if 'Pé' in page.get_text() else image['bbox'][3]
                 self.assertLess(bottom, page.rect.height - 43)
 
+    def test_wide_image_glued_to_text_goes_to_the_next_line(self):
+        """TeX prefería saír da páxina antes que deixar unha liña tan curta."""
+        for name, size in (('ancha', (900, 100)), ('icona', (16, 16))):
+            pymupdf.Pixmap(pymupdf.csGRAY, (0, 0, *size), 0).save(self.root / f'{name}.png')
+        wide = '![](ancha.png)'
+        path, messages = self.convert(
+            f'# T\n\nVese aquí:\n{wide}\n\n- Punto: [{wide}](https://example.org)\n\n'
+            f'{wide} {wide}\n\n'
+            # Estas caben onde están
+            f'Preme ![](icona.png) na foto: {wide}{{width=60%}}\n\n'
+            f'{wide}{{width=50%}} {wide}{{width=50%}}\n', '.pdf', toc=False)
+        self.assertNotIn('papel', messages)
+        page, = pymupdf.open(path)
+        glued, item, one, two, icon, photo, left, right = (
+            pymupdf.Rect(image['bbox']) for image in page.get_image_info())
+        for text, image in (('Vese aquí:', glued), ('Punto:', item)):
+            line = page.search_for(text)[0]
+            self.assertLess(line.y1 - 2, image.y0, text)
+            self.assertLess(image.y0, line.y1 + 8, text)        # sen liña baleira
+            self.assertLess(image.x1, page.rect.width - 62, text)
+        self.assertAlmostEqual(two.y0 - one.y1, 5, delta=1)
+        word = page.search_for('Preme')[0]
+        for image in (icon, photo):
+            self.assertGreater(image.x0, word.x1)
+            self.assertTrue(word.y0 < image.y1 < word.y1, image)
+        self.assertAlmostEqual(left.y1, right.y1, places=1)
+
     @unittest.skipIf(_pandoc_version() < (3, 1, 11), 'Pandoc non reenvía os avisos de LaTeX')
     def test_image_off_the_paper_is_reported(self):
         pymupdf.Pixmap(pymupdf.csGRAY, (0, 0, 100, 400), 0).save(self.root / 'alta.png')
