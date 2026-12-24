@@ -359,14 +359,16 @@ background: var(--hl-bg);
 box-shadow: .28rem 0 0 var(--hl-bg), -.28rem 0 0 var(--hl-bg);
 }
 /* Columnas de Pandoc (:::: columns / ::: column): lado a lado mentres caiban.
-   Unha columna con width leva ese ancho en style; as outras reparten o resto. */
+   Unha columna con width leva ese ancho en style; as outras reparten o resto.
+   Con .column a secas gañaría o div.column{flex: auto} de Pandoc, e unha imaxe ou
+   un parágrafo longo quedarían sempre debaixo e non a carón. */
 .columns {
 display: flex;
 flex-wrap: wrap;
 gap: 1rem 4%;
 align-items: flex-start;
 }
-.column { flex: 1 1 0; min-width: min(100%, 14rem); }
+div.column { flex: 1 1 0; min-width: min(100%, 14rem); }
 .column[style*="width"] { flex: 0 1 auto; }
 .column > :first-child { margin-top: 0; }
 blockquote {
